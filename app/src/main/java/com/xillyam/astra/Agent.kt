@@ -229,6 +229,28 @@ object Agent {
             return "Je n'arrive pas à joindre Groq."
         }
         if (code == 401 || code == 403) return "Ma clé Groq est refusée."
+        var essai = 0
+        while (code == 400 && rep.contains("validation failed", ignoreCase = true) && essai < 3) {
+            essai++
+            Journal.ajouter("Groq : nouvel essai " + essai)
+            try {
+                corps.put("temperature", if (essai == 1) 0.0 else if (essai == 2) 0.5 else 0.8)
+                val c2 = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
+                c2.requestMethod = "POST"
+                c2.connectTimeout = 15000
+                c2.readTimeout = 30000
+                c2.doOutput = true
+                c2.setRequestProperty("Authorization", "Bearer " + cle)
+                c2.setRequestProperty("Content-Type", "application/json")
+                c2.outputStream.use { it.write(corps.toString().toByteArray(Charsets.UTF_8)) }
+                code = c2.responseCode
+                val flux2 = if (code in 200..299) c2.inputStream else c2.errorStream
+                rep = flux2?.bufferedReader()?.use { it.readText() } ?: ""
+                c2.disconnect()
+            } catch (e: Exception) {
+                break
+            }
+        }
         if (code != 200) {
             Journal.ajouter("Groq : erreur " + code + " " + rep.take(120))
             return "Je n'ai pas compris, peux-tu répéter ?"
