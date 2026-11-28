@@ -5,5 +5,5 @@
     android:accessibilityFlags="flagDefault"
     android:canRetrieveWindowContent="true"
     android:notificationTimeout="100"
-    android:packageNames="com.facebook.orca,com.facebook.mlite,com.openai.chatgpt,com.anthropic.claude,com.whatsapp,com.whatsapp.w4b"
+    android:packageNames="com.facebook.orca,com.facebook.mlite,com.openai.chatgpt,com.anthropic.claude,com.whatsapp,com.whatsapp.w4b,com.sec.android.app.camera,com.google.android.GoogleCamera,com.android.camera,com.android.camera2,com.huawei.camera,com.oplus.camera,com.oneplus.camera,com.motorola.camera3,com.sonyericsson.android.camera,com.asus.camera"
     android:description="@string/astra_access_desc" />

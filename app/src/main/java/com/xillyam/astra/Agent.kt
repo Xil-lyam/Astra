@@ -44,6 +44,7 @@ object Agent {
         "Pour voir ou choisir des photos de la galerie du téléphone, appelle montrer_photos (dossier en anglais comme Screenshots, Camera, WhatsApp Images ; jours pour les plus récentes). Pour fermer les photos, appelle fermer_photos. " +
         "Quand une photo a été choisie et que la personne veut l'envoyer ou la partager, appelle partager_photo (appli : WhatsApp, Messenger, ChatGPT... ou vide ; contact : le nom de la personne si elle en donne un ; consigne : pour ChatGPT, ce qu'il doit faire de la photo). " +
         "Si la personne demande clairement qu'Astra s'éteigne ou s'arrête complètement de fonctionner, appelle eteindre_astra. Si elle demande une pause, de se mettre en veille ou de ne plus écouter pour le moment, appelle mettre_en_pause. " +
+        "Pour prendre une photo ou filmer avec l'appareil photo du téléphone (pas les photos de la galerie), appelle prendre_photo ou prendre_video. camera vaut avant pour de face ou selfie, arriere pour de derrière, vide si la personne ne précise pas. " +
         "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
         "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
@@ -102,6 +103,13 @@ object Agent {
             JSONObject().put("appli", p("string", "WhatsApp, Messenger, ChatGPT... ou vide pour le menu de partage")).put("contact", p("string", "Nom du contact à qui envoyer la photo, sinon vide")).put("consigne", p("string", "Pour ChatGPT : ce qu'il doit faire de la photo (améliorer, décrire...), sinon vide")),
             emptyList()))
         .put(outil("etat_claude", "Va voir dans l'appli Claude si sa tâche est finie. Seulement si la personne demande où en est Claude.", JSONObject(), emptyList()))
+        .put(outil("prendre_photo", "Ouvre l'appareil photo du téléphone et prend une photo. Jamais pour les photos de la galerie.",
+            JSONObject().put("camera", p("string", "avant pour de face ou selfie, arriere pour de derrière, vide si non précisé")),
+            emptyList()))
+        .put(outil("prendre_video", "Ouvre l'appareil photo du téléphone, filme une vidéo puis l'arrête après la durée. Pour capture vidéo, filmer, enregistrer une vidéo avec la caméra.",
+            JSONObject().put("camera", p("string", "avant pour de face ou selfie, arriere pour de derrière, vide si non précisé"))
+                .put("secondes", p("integer", "Durée en secondes, 30 si non précisée")),
+            emptyList()))
         .put(outil("eteindre_astra", "Éteint complètement Astra. Seulement si la personne demande clairement qu'Astra s'éteigne ou s'arrête de fonctionner. Jamais pour une simple demande de se taire.", JSONObject(), emptyList()))
         .put(outil("mettre_en_pause", "Met Astra en pause : elle n'écoute plus jusqu'à ce que la personne dise Astra. Pour pause, veille, ne plus écouter un moment.", JSONObject(), emptyList()))
 
@@ -114,6 +122,8 @@ object Agent {
         when (nom) {
             "eteindre_astra" -> { AstraService.ordreAgent = "eteindre"; return "D'accord, je m'éteins." }
             "mettre_en_pause" -> { AstraService.ordreAgent = "pause"; return "D'accord, je me mets en pause." }
+            "prendre_photo" -> return AppareilPhoto.prendre(ctx, false, a.optString("camera"), 0)
+            "prendre_video" -> return AppareilPhoto.prendre(ctx, true, a.optString("camera"), a.optInt("secondes", 30))
             "ouvrir_appli" -> return AppLauncher.ouvrir(ctx, a.optString("nom"))
             "lampe" -> {
                 val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager

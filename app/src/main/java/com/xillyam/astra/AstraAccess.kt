@@ -374,6 +374,73 @@ class AstraAccess : AccessibilityService() {
         return "Photo envoyée à " + contact + "."
     }
 
+    // Appareil photo : photo ou video, camera avant ou arriere.
+    private fun versCamera(l: String, cote: String): Boolean {
+        if (!(l.startsWith("passer") || l.startsWith("switch") || l.startsWith("basculer") ||
+              l.startsWith("bascule") || l.startsWith("changer") || l.startsWith("retourner") || l.startsWith("flip"))) return false
+        return if (cote == "avant") {
+            l.contains("avant") || l.contains("frontal") || l.contains("selfie") || l.contains("front")
+        } else {
+            l.contains("arriere") || l.contains("principal") || l.contains("back") || l.contains("rear")
+        }
+    }
+
+    private fun declencheur(n: AccessibilityNodeInfo, video: Boolean): Boolean {
+        if (saisie(n)) return false
+        val l = norm(libelle(n))
+        if (l.isEmpty()) return false
+        if (l.startsWith("arreter") || l.startsWith("stop")) return false
+        if (!video) {
+            return l.startsWith("prendre une photo") || l.startsWith("prendre photo") || l.startsWith("declencheur") ||
+                l.startsWith("shutter") || l.startsWith("take photo") || l.startsWith("take picture") ||
+                l.startsWith("capture") || l == "prendre"
+        }
+        return (l.startsWith("demarrer") && (l.contains("enregistr") || l.contains("video"))) ||
+            l.startsWith("enregistrer") || l.startsWith("enregistrement") || l.startsWith("record") ||
+            l.startsWith("start rec") || l.startsWith("start video") || l.startsWith("declencheur") ||
+            l.startsWith("shutter")
+    }
+
+    private fun arretVideo(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n)) return false
+        val l = norm(libelle(n))
+        return l.startsWith("arreter") || l.startsWith("stop") || l.startsWith("terminer") || l.startsWith("end ")
+    }
+
+    fun cameraAction(video: Boolean, cote: String, duree: Int): String {
+        attendre(10000) {
+            val r = racine()
+            val p = r?.packageName?.toString() ?: ""
+            if (r != null && p.contains("cam", ignoreCase = true)) r else null
+        } ?: return diag("L'appareil photo ne s'est pas ouvert.")
+        Thread.sleep(2500)
+        if (cote.isNotEmpty()) {
+            val b = parcourir(racine()) { n -> !saisie(n) && versCamera(norm(libelle(n)), cote) }
+            if (b != null) {
+                cliquer(b)
+                Thread.sleep(1500)
+            }
+        }
+        val dec = attendre(6000) { parcourir(racine()) { declencheur(it, video) } }
+            ?: return diag("Je ne trouve pas le bouton de l'appareil photo.")
+        cliquer(dec)
+        var msg = "Photo prise."
+        if (video) {
+            Thread.sleep(duree * 1000L)
+            val stop = attendre(4000) { parcourir(racine()) { arretVideo(it) } }
+                ?: parcourir(racine()) { declencheur(it, true) }
+                ?: return diag("Je ne trouve pas le bouton pour arrêter la vidéo.")
+            cliquer(stop)
+            msg = "Vidéo enregistrée."
+        }
+        Thread.sleep(1500)
+        try {
+            val retour = packageManager.getLaunchIntentForPackage(packageName)
+            if (retour != null) startActivity(retour.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { }
+        return msg
+    }
+
     // ChatGPT ouvert avec la photo jointe : on ecrit la consigne et on envoie.
     fun envoyerPhotoChatGpt(consigne: String): String {
         paquetPret("com.openai.chatgpt") ?: return diag("ChatGPT ne s'est pas ouvert.")
