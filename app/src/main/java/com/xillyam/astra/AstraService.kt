@@ -151,12 +151,55 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         var enParole = false
         var silence = 0
         var duree = 0
+        val coupe = ByteArrayOutputStream()
+        var coupeSilence = 0
+        var dernierCoupe = 0L
+        var prec2: ByteArray? = null
         try {
             while (actif) {
                 val n = rec.read(buf, 0, buf.size)
                 if (n <= 0) continue
                 val maintenant = System.currentTimeMillis()
                 if (parle && maintenant - debutParle > 30000) parle = false
+                if (parle) {
+                    // interruption : on ecoute un ordre court pendant qu'Astra parle
+                    var s2 = 0.0
+                    for (i in 0 until n) s2 += buf[i].toDouble() * buf[i].toDouble()
+                    val r2 = sqrt(s2 / n)
+                    val o2 = versOctets(buf, n)
+                    if (r2 > 2200.0 && maintenant - debutParle > 1200) {
+                        if (coupe.size() == 0) prec2?.let { coupe.write(it) }
+                        coupe.write(o2)
+                        coupeSilence = 0
+                    } else if (coupe.size() > 0) {
+                        coupe.write(o2)
+                        coupeSilence++
+                    }
+                    prec2 = o2
+                    if (coupe.size() > 0 && (coupeSilence >= 5 || coupe.size() > 100000)) {
+                        val d = coupe.toByteArray()
+                        coupe.reset()
+                        coupeSilence = 0
+                        if (d.size > 12000 && maintenant - dernierCoupe > 3000) {
+                            dernierCoupe = maintenant
+                            try {
+                                val t = transcrire(d).lowercase(Locale.FRENCH)
+                                if (APPEL.containsMatchIn(t) && Regex("arr[eê]te|tais-toi|tais toi|silence|chut|stop").containsMatchIn(t)) {
+                                    tts?.stop()
+                                    finirParole()
+                                    dernier = System.currentTimeMillis()
+                                    Journal.ajouter("Toi : " + t.trim())
+                                    Journal.ajouter("(parole interrompue)")
+                                }
+                            } catch (e: Exception) {
+                                Journal.ajouter("Erreur : " + e.message)
+                            }
+                        }
+                    }
+                } else if (coupe.size() > 0) {
+                    coupe.reset()
+                    coupeSilence = 0
+                }
                 if (parle || maintenant - finParle < 700) {
                     pcm.reset()
                     enParole = false

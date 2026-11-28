@@ -110,8 +110,10 @@ class AstraAccess : AccessibilityService() {
 
     private fun diag(m: String): String {
         val l = ArrayList<String>()
-        collecter(racine(), l)
-        Journal.ajouter("[diag] " + l.take(25).joinToString(" | "))
+        val rac = racine()
+        collecter(rac, l)
+        val pk = rac?.packageName?.toString() ?: "aucune fenetre"
+        Journal.ajouter("[diag] " + pk + " n=" + l.size + " | " + l.take(25).joinToString(" | "))
         return m
     }
 
