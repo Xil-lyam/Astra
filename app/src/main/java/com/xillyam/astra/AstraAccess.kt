@@ -121,6 +121,18 @@ class AstraAccess : AccessibilityService() {
         return attendre(5000) { parcourir(racine()) { saisie(it) } }
     }
 
+    private fun nouveauBtn(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n)) return false
+        val l = norm(libelle(n))
+        return l.startsWith("nouveau message") || l.startsWith("new message")
+    }
+
+    private fun ouvrirNouveau(): AccessibilityNodeInfo? {
+        val b = attendre(4000) { parcourir(racine()) { nouveauBtn(it) } } ?: return null
+        cliquer(b)
+        return attendre(5000) { parcourir(racine()) { saisie(it) } }
+    }
+
     fun envoyer(contact: String, message: String): String {
         val cible = norm(contact)
         if (cible.isEmpty()) return "Je n'ai pas compris le nom."
@@ -130,6 +142,7 @@ class AstraAccess : AccessibilityService() {
         Thread.sleep(1500)
 
         val champ = attendre(3000) { parcourir(racine()) { saisie(it) } }
+            ?: ouvrirNouveau()
             ?: ouvrirRecherche()
             ?: return diag("Je ne trouve pas la recherche.")
         ecrire(champ, contact)
