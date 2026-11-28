@@ -31,8 +31,8 @@ class HudView(c: Context) : View(c) {
     private val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 2f * d
     }
-    private val fond = Paint().apply { color = Color.argb(150, 0, 20, 26) }
-    private val grille = Paint().apply { color = Color.argb(26, 0, 229, 255); strokeWidth = 1f }
+    private val fond = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(178, 5, 17, 27) }
+    private val grille = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(18, 0, 229, 255); strokeWidth = 1f }
     private val scan = Paint()
     private val barre = Paint()
 
@@ -67,15 +67,17 @@ class HudView(c: Context) : View(c) {
 
     private fun bloc(cv: Canvas, x: Float, y: Float, w: Float, titre: String,
                      sl: StaticLayout, droite: Boolean, col: Int, texte: Int) {
-        val pad = 10f * d
-        val hh = 18f * d
+        val pad = 12f * d
+        val hh = 20f * d
         val h = hh + sl.height + pad * 2
         cv.drawRect(x, y, x + w, y + h, fond)
         coins(cv, x, y, w, h, col, 14f * d)
         hp.color = col
+        hp.textSize = 9f * d
         hp.textAlign = if (droite) Paint.Align.RIGHT else Paint.Align.LEFT
         cv.drawText(titre, if (droite) x + w - pad else x + pad, y + pad + 8f * d, hp)
         tp.color = texte
+        tp.textSize = 12f * d
         cv.save()
         cv.translate(x + pad, y + pad + hh)
         sl.draw(cv)
@@ -86,21 +88,21 @@ class HudView(c: Context) : View(c) {
         nT += 0.8f
         nA += 0.8f
         val t = System.nanoTime() / 1e9f
-        val cyan = Color.parseColor("#00E5FF")
-        val or = Color.parseColor("#FFB300")
+        val cyan = Color.parseColor("#65EFFF")
+        val or = Color.parseColor("#FFC978")
         val W = width.toFloat()
         val H = height.toFloat()
 
-        val pas = 28f * d
+        val pas = 34f * d
         var x = 0f
         while (x < W) { cv.drawLine(x, 0f, x, H, grille); x += pas }
         var y = 0f
         while (y < H) { cv.drawLine(0f, y, W, y, grille); y += pas }
 
         val sy = (t * 0.22f % 1f) * H
-        scan.color = Color.argb(40, 0, 229, 255)
+        scan.color = Color.argb(24, 0, 229, 255)
         cv.drawRect(0f, sy - 10f * d, W, sy, scan)
-        scan.color = Color.argb(150, 0, 229, 255)
+        scan.color = Color.argb(95, 0, 229, 255)
         cv.drawRect(0f, sy, W, sy + 2f * d, scan)
 
         coins(cv, 2f * d, 2f * d, W - 4f * d, H - 4f * d, cyan, 26f * d)
@@ -123,7 +125,7 @@ class HudView(c: Context) : View(c) {
         cv.drawText("SYS // ONLINE", 10f * d, H - 12f * d, hp)
         hp.textSize = 10f * d
 
-        val w = W * 0.64f
+        val w = W * 0.60f
         val iw = (w - 20f * d).toInt()
         val s1 = mk(toi, nT, iw, false)
         bloc(cv, 8f * d, 8f * d, w, "// UTILISATEUR", s1, false, cyan, Color.parseColor("#C9F8FF"))

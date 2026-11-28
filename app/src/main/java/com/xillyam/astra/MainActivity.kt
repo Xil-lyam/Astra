@@ -75,11 +75,16 @@ class MainActivity : Activity() {
     private fun bouton(texte: String, action: () -> Unit): Button = Button(this).apply {
         text = texte
         setTextColor(CYAN)
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#0A1E24"))
-            setStroke(dp(2), CYAN)
-            cornerRadius = dp(24).toFloat()
+        background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#102F3B"), Color.parseColor("#07151F"))
+        ).apply {
+            setStroke(dp(1), Color.parseColor("#477F91"))
+            cornerRadius = dp(18).toFloat()
         }
+        elevation = dp(7).toFloat()
+        letterSpacing = 0.08f
+        isAllCaps = true
         setOnClickListener { action() }
     }
 
@@ -108,10 +113,12 @@ class MainActivity : Activity() {
     private fun creerCarte(c: Cartes.Carte, rang: Int): LinearLayout {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
-        card.background = GradientDrawable().apply {
-            setColor(Color.argb(215, 4, 18, 24))
-            setStroke(dp(2), CYAN)
-            cornerRadius = dp(10).toFloat()
+        card.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor("#E610202B"), Color.parseColor("#E8051019"))
+        ).apply {
+            setStroke(dp(1), Color.parseColor("#6670E8FF"))
+            cornerRadius = dp(18).toFloat()
         }
         card.elevation = dp(8).toFloat()
         val titre = TextView(this).apply {
@@ -188,7 +195,7 @@ class MainActivity : Activity() {
                 val et = v.getChildAt(1) as EditText
                 if (et.text.toString() != c.texte) et.setText(c.texte)
                 val col = if (c.epinglee) Color.parseColor("#FFB300") else CYAN
-                (v.background as GradientDrawable).setStroke(dp(2), col)
+                (v.background as GradientDrawable).setStroke(dp(1), col)
                 tt.setTextColor(col)
             }
         }
@@ -237,10 +244,12 @@ class MainActivity : Activity() {
     private fun cartePhoto(id: Long): LinearLayout {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
-        card.background = GradientDrawable().apply {
-            setColor(Color.argb(215, 4, 18, 24))
-            setStroke(dp(2), Color.parseColor("#FFB300"))
-            cornerRadius = dp(10).toFloat()
+        card.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor("#E61C2028"), Color.parseColor("#E809111B"))
+        ).apply {
+            setStroke(dp(1), Color.parseColor("#99FFB74D"))
+            cornerRadius = dp(18).toFloat()
         }
         card.elevation = dp(10).toFloat()
         val titre = TextView(this).apply {
@@ -299,10 +308,12 @@ class MainActivity : Activity() {
 
         val pan = LinearLayout(this)
         pan.orientation = LinearLayout.VERTICAL
-        pan.background = GradientDrawable().apply {
-            setColor(Color.argb(205, 4, 18, 24))
-            setStroke(dp(2), CYAN)
-            cornerRadius = dp(10).toFloat()
+        pan.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor("#E610202B"), Color.parseColor("#E806121B"))
+        ).apply {
+            setStroke(dp(1), Color.parseColor("#5570E8FF"))
+            cornerRadius = dp(18).toFloat()
         }
         pan.elevation = dp(8).toFloat()
 
@@ -438,18 +449,29 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.BLACK
         prefs = getSharedPreferences("astra", Context.MODE_PRIVATE)
 
-        val racine = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val racine = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#02070D"),
+                    Color.parseColor("#071722"),
+                    Color.parseColor("#020910")
+                )
+            )
+        }
         val colonne = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(40), dp(20), dp(20))
+            setPadding(dp(16), dp(30), dp(16), dp(16))
         }
 
         val titre = TextView(this).apply {
             text = "A S T R A"
-            textSize = 26f
-            setTextColor(CYAN)
-            typeface = Typeface.MONOSPACE
+            textSize = 28f
+            setTextColor(Color.parseColor("#75F4FF"))
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            letterSpacing = 0.28f
             gravity = Gravity.CENTER
+            setShadowLayer(dp(12).toFloat(), 0f, 0f, Color.parseColor("#00BFEA"))
         }
         val rouage = GearView(this).apply { setOnClickListener { ouvrirPanneau() } }
         val barre = FrameLayout(this)
@@ -463,11 +485,12 @@ class MainActivity : Activity() {
         cadre.addView(hud, FrameLayout.LayoutParams(-1, -1))
 
         etat = TextView(this).apply {
-            setTextColor(CYAN)
-            typeface = Typeface.MONOSPACE
-            textSize = 13f
+            setTextColor(Color.parseColor("#79EAF7"))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            textSize = 12f
+            letterSpacing = 0.08f
             gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(dp(8), dp(10), dp(8), dp(10))
         }
 
         val demarrer = bouton("DÉMARRER") {
@@ -491,17 +514,20 @@ class MainActivity : Activity() {
         }
 
         journal = TextView(this).apply {
-            setTextColor(Color.parseColor("#7FE9F5"))
-            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#A4F5FF"))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             textSize = 13f
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setLineSpacing(dp(3).toFloat(), 1.04f)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         defil = ScrollView(this).apply {
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#050F12"))
-                setStroke(dp(1), Color.parseColor("#1B5560"))
-                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(225, 3, 13, 21))
+                setStroke(dp(1), Color.parseColor("#286477"))
+                cornerRadius = dp(16).toFloat()
             }
+            clipToPadding = false
+            isFillViewport = true
             addView(journal)
         }
         taches = TachesView(this).apply { visibility = View.GONE }
@@ -548,9 +574,10 @@ class MainActivity : Activity() {
         }
         val titreP = TextView(this).apply {
             text = "PARAMÈTRES"
-            textSize = 16f
-            setTextColor(CYAN)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textSize = 18f
+            setTextColor(Color.parseColor("#B9F7FF"))
+            letterSpacing = 0.12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         val etiquette = TextView(this).apply {
             text = "CLÉ GROQ"
@@ -571,10 +598,13 @@ class MainActivity : Activity() {
         }
         panneau = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#050F12"))
-                setStroke(dp(2), Color.parseColor("#1B5560"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#06131E"), Color.parseColor("#0A202B"))
+            ).apply {
+                setStroke(dp(1), Color.parseColor("#39849A"))
             }
+            elevation = dp(18).toFloat()
             setPadding(dp(20), dp(60), dp(20), dp(20))
             translationX = -dp(300).toFloat()
             isClickable = true

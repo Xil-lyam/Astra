@@ -56,7 +56,7 @@ class ReactorView(c: Context) : View(c) {
         val cx = width / 2f
         val cy = height / 2f
         val r = min(width, height) / 2f * 0.95f
-        val col = if (actif) 0xFF00E5FF.toInt() else 0xFF2A5560.toInt()
+        val col = if (actif) 0xFF55EFFF.toInt() else 0xFF31515D.toInt()
         val voix = 0.55f + 0.45f * abs(sin(t * 9f) * sin(t * 4.3f + 1f))
         val pouls = if (actif) 0.5f + 0.5f * sin(t * (2.2f + 6f * niv)) else 0.15f
 
@@ -65,8 +65,8 @@ class ReactorView(c: Context) : View(c) {
         cv.drawCircle(cx, cy, r, f)
         f.shader = null
 
-        p.strokeWidth = 2f
-        p.color = al(col, 200f)
+        p.strokeWidth = 1.5f
+        p.color = al(col, 155f)
         cv.drawCircle(cx, cy, r, p)
         for (i in 0 until 120) {
             val ang = Math.toRadians(i * 3.0 + a1)
@@ -77,7 +77,7 @@ class ReactorView(c: Context) : View(c) {
             cv.drawLine(cx + r * 0.98f * cos(ang).toFloat(), cy + r * 0.98f * sin(ang).toFloat(),
                 cx + r2 * cos(ang).toFloat(), cy + r2 * sin(ang).toFloat(), p)
         }
-        arc(cv, cx, cy, r * 0.82f, 8f, 3, 80f, a2, col, 220f)
+        arc(cv, cx, cy, r * 0.82f, 5f, 3, 76f, a2, col, 205f)
 
         if (niv > 0.02f) {
             for (k in 0 until 3) {
@@ -121,7 +121,7 @@ class ReactorView(c: Context) : View(c) {
         cv.drawCircle(cx, cy, r * 0.33f, p)
         cv.drawCircle(cx, cy, r * 0.27f, p)
 
-        val taille = r * 0.26f * (1f + 0.15f * pouls + 0.3f * niv * voix)
+        val taille = r * 0.29f * (1f + 0.18f * pouls + 0.32f * niv * voix)
         f.shader = RadialGradient(cx, cy, taille,
             intArrayOf(al(0xFFFFFFFF.toInt(), 255f), al(col, 200f + 50f * pouls), al(col, 0f)),
             floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)

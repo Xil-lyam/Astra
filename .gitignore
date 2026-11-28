@@ -2,3 +2,4 @@ build/
 .gradle/
 local.properties
 *.apk
+backup_ui_avant_patch/
