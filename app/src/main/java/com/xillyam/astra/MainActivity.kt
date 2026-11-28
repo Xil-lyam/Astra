@@ -66,6 +66,8 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var derniereLongueur = 0
     private var panneauOuvert = false
+    private lateinit var couche: FrameLayout
+    private val vues = HashMap<Int, LinearLayout>()
     private val CYAN = Color.parseColor("#00E5FF")
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -90,6 +92,7 @@ class MainActivity : Activity() {
                 defil.post { defil.fullScroll(ScrollView.FOCUS_DOWN) }
             }
             hud.maj(txt)
+            synchroniser()
             reacteur.actif = Journal.actif
             val voirTaches = Etat.visibles()
             taches.visibility = if (voirTaches) View.VISIBLE else View.GONE
@@ -99,6 +102,94 @@ class MainActivity : Activity() {
                 else if (Etat.reflechit) "ANALYSE EN COURS..."
                 else "EN ÉCOUTE : dis « Astra, ... »"
             handler.postDelayed(this, 250)
+        }
+    }
+
+    private fun creerCarte(c: Cartes.Carte, rang: Int): LinearLayout {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = GradientDrawable().apply {
+            setColor(Color.argb(215, 4, 18, 24))
+            setStroke(dp(2), CYAN)
+            cornerRadius = dp(10).toFloat()
+        }
+        card.elevation = dp(8).toFloat()
+        val titre = TextView(this).apply {
+            textSize = 10f
+            setTextColor(CYAN)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(dp(10), dp(8), dp(10), dp(6))
+        }
+        val fermer = TextView(this).apply {
+            text = "X"
+            textSize = 13f
+            setTextColor(CYAN)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { Cartes.retirer(c.id) }
+        }
+        val entete = LinearLayout(this)
+        entete.orientation = LinearLayout.HORIZONTAL
+        entete.gravity = Gravity.CENTER_VERTICAL
+        entete.addView(titre, LinearLayout.LayoutParams(0, -2, 1f))
+        entete.addView(fermer)
+        var dx = 0f
+        var dy = 0f
+        entete.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { dx = card.x - e.rawX; dy = card.y - e.rawY }
+                android.view.MotionEvent.ACTION_MOVE -> { card.x = e.rawX + dx; card.y = e.rawY + dy }
+            }
+            true
+        }
+        val texte = EditText(this).apply {
+            setTextColor(Color.parseColor("#C9F8FF"))
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            background = null
+            gravity = Gravity.TOP
+            maxLines = 9
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(10), dp(2), dp(10), dp(10))
+            setText(c.texte)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { c.texte = s?.toString() ?: "" }
+            })
+        }
+        card.addView(entete)
+        card.addView(texte, LinearLayout.LayoutParams(-1, -2))
+        card.tag = -1
+        card.translationX = dp(30 + rang * 16).toFloat()
+        card.translationY = dp(180 + rang * 34).toFloat()
+        return card
+    }
+
+    private fun synchroniser() {
+        val cs = Cartes.liste()
+        val ids = cs.map { it.id }.toSet()
+        for (id in vues.keys.toList()) {
+            if (id !in ids) {
+                couche.removeView(vues[id])
+                vues.remove(id)
+            }
+        }
+        for ((i, c) in cs.withIndex()) {
+            val v = vues[c.id] ?: creerCarte(c, i).also {
+                vues[c.id] = it
+                couche.addView(it, FrameLayout.LayoutParams(dp(250), -2))
+            }
+            if (v.tag != c.rev) {
+                v.tag = c.rev
+                val tt = (v.getChildAt(0) as LinearLayout).getChildAt(0) as TextView
+                tt.text = (if (c.epinglee) "ÉPINGLÉE · " else "") + c.titre
+                val et = v.getChildAt(1) as EditText
+                if (et.text.toString() != c.texte) et.setText(c.texte)
+                val col = if (c.epinglee) Color.parseColor("#FFB300") else CYAN
+                (v.background as GradientDrawable).setStroke(dp(2), col)
+                tt.setTextColor(col)
+            }
         }
     }
 
@@ -284,6 +375,8 @@ class MainActivity : Activity() {
         }
 
         racine.addView(colonne, FrameLayout.LayoutParams(-1, -1))
+        couche = FrameLayout(this)
+        racine.addView(couche, FrameLayout.LayoutParams(-1, -1))
         racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
         racine.addView(panneau, FrameLayout.LayoutParams(dp(290), -1))
         setContentView(racine)

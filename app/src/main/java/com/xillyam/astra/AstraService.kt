@@ -311,6 +311,20 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             return
         }
         Journal.ajouter("Toi : " + texte)
+        if (Regex("""(laisse|garde|épingle|epingle)[- a-z]{0,6}(ça|ca|cela|ceci)($|[ ,.!])""").containsMatchIn(bas)) {
+            val m = if (Cartes.epingler()) "D'accord, je la laisse là." else "Il n'y a rien à garder."
+            dernier = System.currentTimeMillis()
+            Journal.ajouter("Astra : " + m)
+            parler(m)
+            return
+        }
+        if (Regex("""(ferme|enlève|enleve|efface|supprime)[- a-zéèê']{0,14}(carte|cartes|fenêtre|fenêtres|fenetre|fenetres)""").containsMatchIn(bas)) {
+            Cartes.vider()
+            dernier = System.currentTimeMillis()
+            Journal.ajouter("Astra : C'est fermé.")
+            parler("C'est fermé.")
+            return
+        }
         if (bas.contains("stop")) {
             Journal.ajouter("Arrêt")
             actif = false

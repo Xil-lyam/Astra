@@ -162,6 +162,14 @@ class AstraAccess : AccessibilityService() {
         return true
     }
 
+    private fun vue(titre: String) {
+        try {
+            val l = ArrayList<String>()
+            textes(racine(), l)
+            Cartes.poser(titre, l.map { it.take(60) }.distinct().take(15).joinToString("\n"))
+        } catch (e: Exception) { }
+    }
+
     fun envoyer(contact: String, message: String): String {
         val cible = norm(contact)
         if (cible.isEmpty()) return "Je n'ai pas compris le nom."
@@ -171,6 +179,7 @@ class AstraAccess : AccessibilityService() {
         Thread.sleep(1500)
 
         val direct = attendre(3000) { parcourir(racine()) { n -> ligneConv(n, cible) } }
+        if (direct != null) vue("MESSENGER")
         if (direct != null && cliquer(direct)) {
             Journal.ajouter("[liste] conversation ouverte")
             Thread.sleep(2500)
@@ -184,6 +193,7 @@ class AstraAccess : AccessibilityService() {
 
         val res = attendre(6000) { parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) } }
             ?: return diag("Je ne trouve pas " + contact + " dans Messenger.")
+        vue("MESSENGER")
         cliquer(res)
         Thread.sleep(2500)
         }
@@ -249,13 +259,19 @@ class AstraAccess : AccessibilityService() {
                 .joinToString(" ")
             if (txt.isNotEmpty() && txt == reponse && !enGeneration()) {
                 stable++
-                if (stable >= 2) return txt
+                if (stable >= 2) {
+                    Cartes.poser("CHATGPT", question + "\n\n" + txt)
+                    return txt
+                }
             } else {
                 stable = 0
                 reponse = txt
             }
         }
-        if (reponse.isNotEmpty()) return reponse
+        if (reponse.isNotEmpty()) {
+            Cartes.poser("CHATGPT", question + "\n\n" + reponse)
+            return reponse
+        }
         throw IllegalStateException(diag("ChatGPT n'a pas répondu."))
     }
 
