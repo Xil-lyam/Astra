@@ -74,6 +74,8 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        Etat.parle = false
+        Etat.reflechit = false
         actif = false
         Journal.actif = false
         tts?.shutdown()
@@ -88,7 +90,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         }
         tts?.setLanguage(Locale.FRENCH)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
+            override fun onStart(utteranceId: String?) { Etat.parle = true }
             override fun onDone(utteranceId: String?) { finirParole() }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) { finirParole() }
@@ -98,6 +100,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun finirParole() {
+        Etat.parle = false
         finParle = System.currentTimeMillis()
         parle = false
     }
@@ -249,7 +252,8 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             stopSelf()
             return
         }
-        val reponse = Agent.executer(this, cle(), texte)
+        Etat.reflechit = true
+        val reponse = try { Agent.executer(this, cle(), texte) } finally { Etat.reflechit = false }
         dernier = System.currentTimeMillis()
         Journal.ajouter("Astra : " + reponse)
         parler(reponse)

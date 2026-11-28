@@ -177,15 +177,27 @@ object Agent {
             if (calls != null && calls.length() > 0) {
                 val sorties = ArrayList<String>()
                 val n = minOf(calls.length(), MAX)
+                val noms = ArrayList<Pair<String, String>>()
+                for (j in 0 until n) {
+                    val f0 = calls.getJSONObject(j).getJSONObject("function")
+                    val d0 = try {
+                        val a0 = JSONObject(f0.optString("arguments", "{}").ifBlank { "{}" })
+                        a0.optString("nom", a0.optString("requete", ""))
+                    } catch (e: Exception) { "" }
+                    noms.add(Pair(f0.optString("name"), d0))
+                }
+                Etat.nouvelles(noms)
                 for (k in 0 until n) {
                     val f = calls.getJSONObject(k).getJSONObject("function")
                     val nom = f.optString("name")
                     val args = try { JSONObject(f.optString("arguments", "{}").ifBlank { "{}" }) }
                                catch (e: Exception) { JSONObject() }
+                    Etat.debut(k)
                     val s = try { faire(ctx, nom, args) } catch (e: Exception) { "Je n'ai pas pu faire " + nom + "." }
                     Journal.ajouter("[" + nom + "] " + s)
                     sorties.add(s)
-                    if (k < n - 1) Thread.sleep(800)
+                    Etat.finir(k, s)
+                    if (k < n - 1) Thread.sleep(1200)
                 }
                 if (calls.length() > MAX) sorties.add("Je n'ai fait que les " + MAX + " premières.")
                 reponse = sorties.joinToString(" ")

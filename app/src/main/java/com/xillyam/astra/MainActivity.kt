@@ -4,8 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -14,22 +17,55 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+class GearView(c: Context) : View(c) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.parseColor("#00E5FF")
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    override fun onDraw(cv: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = min(width, height) / 2f
+        p.strokeWidth = r * 0.14f
+        cv.drawCircle(cx, cy, r * 0.42f, p)
+        cv.drawCircle(cx, cy, r * 0.14f, p)
+        for (i in 0 until 8) {
+            val a = Math.toRadians(i * 45.0)
+            cv.drawLine(cx + r * 0.58f * cos(a).toFloat(), cy + r * 0.58f * sin(a).toFloat(),
+                cx + r * 0.82f * cos(a).toFloat(), cy + r * 0.82f * sin(a).toFloat(), p)
+        }
+    }
+}
 
 class MainActivity : Activity() {
+    private lateinit var prefs: SharedPreferences
     private lateinit var cle: EditText
     private lateinit var etat: TextView
     private lateinit var journal: TextView
     private lateinit var defil: ScrollView
     private lateinit var reacteur: ReactorView
+    private lateinit var hud: HudView
+    private lateinit var taches: TachesView
+    private lateinit var panneau: LinearLayout
+    private lateinit var voile: View
     private val handler = Handler(Looper.getMainLooper())
     private var derniereLongueur = 0
-    private var dernierChangement = 0L
+    private var panneauOuvert = false
     private val CYAN = Color.parseColor("#00E5FF")
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -48,39 +84,73 @@ class MainActivity : Activity() {
     private val rafraichir = object : Runnable {
         override fun run() {
             val txt = Journal.texte()
-            val now = System.currentTimeMillis()
             if (txt.length != derniereLongueur) {
                 derniereLongueur = txt.length
-                dernierChangement = now
                 journal.text = txt
                 defil.post { defil.fullScroll(ScrollView.FOCUS_DOWN) }
             }
+            hud.maj(txt)
             reacteur.actif = Journal.actif
-            reacteur.vif = Journal.actif && now - dernierChangement < 4000
-            etat.text = if (Journal.actif) "EN ÉCOUTE : dis « Astra, ... »" else "ASTRA EST ARRÊTÉE"
-            handler.postDelayed(this, 500)
+            val voirTaches = Etat.visibles()
+            taches.visibility = if (voirTaches) View.VISIBLE else View.GONE
+            defil.visibility = if (voirTaches) View.GONE else View.VISIBLE
+            etat.text = if (!Journal.actif) "ASTRA EST ARRÊTÉE"
+                else if (Etat.parle) "ASTRA PARLE..."
+                else if (Etat.reflechit) "ANALYSE EN COURS..."
+                else "EN ÉCOUTE : dis « Astra, ... »"
+            handler.postDelayed(this, 250)
         }
+    }
+
+    private fun ouvrirPanneau() {
+        panneauOuvert = true
+        voile.visibility = View.VISIBLE
+        voile.animate().alpha(1f).setDuration(200).start()
+        panneau.animate().translationX(0f).setDuration(220).start()
+    }
+
+    private fun fermerPanneau() {
+        panneauOuvert = false
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(cle.windowToken, 0)
+        panneau.animate().translationX(-dp(300).toFloat()).setDuration(200).start()
+        voile.animate().alpha(0f).setDuration(200).withEndAction { voile.visibility = View.GONE }.start()
+    }
+
+    override fun onBackPressed() {
+        if (panneauOuvert) fermerPanneau() else super.onBackPressed()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
-        val prefs = getSharedPreferences("astra", Context.MODE_PRIVATE)
+        prefs = getSharedPreferences("astra", Context.MODE_PRIVATE)
 
+        val racine = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val colonne = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
             setPadding(dp(20), dp(40), dp(20), dp(20))
         }
+
         val titre = TextView(this).apply {
             text = "A S T R A"
-            textSize = 28f
+            textSize = 26f
             setTextColor(CYAN)
             typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER
         }
+        val rouage = GearView(this).apply { setOnClickListener { ouvrirPanneau() } }
+        val barre = FrameLayout(this)
+        barre.addView(titre, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        barre.addView(rouage, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.START or Gravity.CENTER_VERTICAL))
+
         reacteur = ReactorView(this)
+        hud = HudView(this)
+        val cadre = FrameLayout(this)
+        cadre.addView(reacteur, FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER))
+        cadre.addView(hud, FrameLayout.LayoutParams(-1, -1))
+
         etat = TextView(this).apply {
             setTextColor(CYAN)
             typeface = Typeface.MONOSPACE
@@ -88,17 +158,16 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(8))
         }
-        cle = EditText(this).apply {
-            hint = "Clé Groq"
-            setHintTextColor(Color.parseColor("#3C7A86"))
-            setTextColor(CYAN)
-            typeface = Typeface.MONOSPACE
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(prefs.getString("cle", ""))
-        }
+
         val demarrer = bouton("DÉMARRER") {
-            prefs.edit().putString("cle", cle.text.toString().trim()).apply()
-            demarrerService()
+            val k = cle.text.toString().trim()
+            if (k.isNotEmpty()) prefs.edit().putString("cle", k).apply()
+            if (prefs.getString("cle", "").isNullOrBlank()) {
+                Toast.makeText(this, "Entre ta clé Groq dans les paramètres", Toast.LENGTH_LONG).show()
+                ouvrirPanneau()
+            } else {
+                demarrerService()
+            }
         }
         val arreter = bouton("ARRÊTER") {
             stopService(Intent(this, AstraService::class.java))
@@ -109,6 +178,7 @@ class MainActivity : Activity() {
             addView(demarrer, lp())
             addView(arreter, lp())
         }
+
         journal = TextView(this).apply {
             setTextColor(Color.parseColor("#7FE9F5"))
             typeface = Typeface.MONOSPACE
@@ -123,14 +193,76 @@ class MainActivity : Activity() {
             }
             addView(journal)
         }
+        taches = TachesView(this).apply { visibility = View.GONE }
+        val zone = FrameLayout(this)
+        zone.addView(defil, FrameLayout.LayoutParams(-1, -1))
+        zone.addView(taches, FrameLayout.LayoutParams(-1, -1))
 
-        colonne.addView(titre)
-        colonne.addView(reacteur, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
+        colonne.addView(barre, LinearLayout.LayoutParams(-1, -2))
+        colonne.addView(cadre, LinearLayout.LayoutParams(-1, dp(360)))
         colonne.addView(etat)
-        colonne.addView(cle)
         colonne.addView(ligne)
-        colonne.addView(defil, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(colonne)
+        colonne.addView(zone, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        cle = EditText(this).apply {
+            hint = "Clé Groq"
+            setHintTextColor(Color.parseColor("#3C7A86"))
+            setTextColor(CYAN)
+            typeface = Typeface.MONOSPACE
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(prefs.getString("cle", ""))
+        }
+        val enreg = bouton("ENREGISTRER") {
+            prefs.edit().putString("cle", cle.text.toString().trim()).apply()
+            Toast.makeText(this, "Clé enregistrée", Toast.LENGTH_SHORT).show()
+            fermerPanneau()
+        }
+        val titreP = TextView(this).apply {
+            text = "PARAMÈTRES"
+            textSize = 16f
+            setTextColor(CYAN)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        val etiquette = TextView(this).apply {
+            text = "CLÉ GROQ"
+            textSize = 11f
+            setTextColor(Color.parseColor("#3C7A86"))
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(24), 0, 0)
+        }
+        val note = TextView(this).apply {
+            text = "La clé reste sur ce téléphone."
+            textSize = 11f
+            setTextColor(Color.parseColor("#3C7A86"))
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(16), 0, 0)
+        }
+        panneau = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#050F12"))
+                setStroke(dp(2), Color.parseColor("#1B5560"))
+            }
+            setPadding(dp(20), dp(60), dp(20), dp(20))
+            translationX = -dp(300).toFloat()
+            isClickable = true
+            addView(titreP)
+            addView(etiquette)
+            addView(cle)
+            addView(enreg, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
+            addView(note)
+        }
+        voile = View(this).apply {
+            setBackgroundColor(Color.argb(160, 0, 0, 0))
+            alpha = 0f
+            visibility = View.GONE
+            setOnClickListener { fermerPanneau() }
+        }
+
+        racine.addView(colonne, FrameLayout.LayoutParams(-1, -1))
+        racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
+        racine.addView(panneau, FrameLayout.LayoutParams(dp(290), -1))
+        setContentView(racine)
     }
 
     override fun onResume() {
