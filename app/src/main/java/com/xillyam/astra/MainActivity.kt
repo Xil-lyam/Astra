@@ -111,10 +111,15 @@ class MainActivity : Activity() {
             val voirTaches = Etat.visibles()
             taches.visibility = if (voirTaches) View.VISIBLE else View.GONE
             defil.visibility = if (voirTaches) View.GONE else View.VISIBLE
-            etat.text = if (!Journal.actif) "ASTRA EST ARRÊTÉE"
+            val nouvelEtat = if (!Journal.actif) "ASTRA EST ARRÊTÉE"
                 else if (Etat.parle) "ASTRA PARLE..."
                 else if (Etat.reflechit) "ANALYSE EN COURS..."
                 else "EN ÉCOUTE : dis « Astra, ... »"
+            if (etat.text.toString() != nouvelEtat) {
+                etat.text = nouvelEtat
+                etat.alpha = 0.25f
+                etat.animate().alpha(1f).setDuration(300).start()
+            }
             handler.postDelayed(this, 250)
         }
     }
@@ -153,8 +158,9 @@ class MainActivity : Activity() {
         var dy = 0f
         entete.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { dx = card.x - e.rawX; dy = card.y - e.rawY }
+                android.view.MotionEvent.ACTION_DOWN -> { dx = card.x - e.rawX; dy = card.y - e.rawY; prise(card, true) }
                 android.view.MotionEvent.ACTION_MOVE -> { card.x = e.rawX + dx; card.y = e.rawY + dy }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> prise(card, false)
             }
             true
         }
@@ -179,7 +185,33 @@ class MainActivity : Activity() {
         card.tag = -1
         card.translationX = dp(30 + rang * 16).toFloat()
         card.translationY = dp(180 + rang * 34).toFloat()
+        apparition(card)
         return card
+    }
+
+    private fun prise(v: View, saisi: Boolean) {
+        v.animate().cancel()
+        if (saisi) {
+            v.animate().scaleX(1.06f).scaleY(1.06f).alpha(0.92f).translationZ(dp(12).toFloat())
+                .setDuration(120).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        } else {
+            v.animate().scaleX(1f).scaleY(1f).alpha(1f).translationZ(0f)
+                .setDuration(380).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+        }
+    }
+
+    private fun apparition(v: View) {
+        v.alpha = 0f
+        v.scaleX = 0.7f
+        v.scaleY = 0.7f
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
+    }
+
+    private fun disparition(v: View, fin: () -> Unit) {
+        v.animate().cancel()
+        v.animate().alpha(0f).scaleX(0.7f).scaleY(0.7f).setDuration(200)
+            .withEndAction { fin() }.start()
     }
 
     private fun synchroniser() {
@@ -188,8 +220,8 @@ class MainActivity : Activity() {
         val ids = cs.map { it.id }.toSet()
         for (id in vues.keys.toList()) {
             if (id !in ids) {
-                couche.removeView(vues[id])
-                vues.remove(id)
+                val vv = vues.remove(id)
+                if (vv != null) disparition(vv) { couche.removeView(vv) }
             }
         }
         for ((i, c) in cs.withIndex()) {
@@ -244,8 +276,8 @@ class MainActivity : Activity() {
         val ok = Photos.detachees()
         for (id in cartesPhoto.keys.toList()) {
             if (id !in ok) {
-                couche.removeView(cartesPhoto[id])
-                cartesPhoto.remove(id)
+                val vp = cartesPhoto.remove(id)
+                if (vp != null) disparition(vp) { couche.removeView(vp) }
             }
         }
     }
@@ -285,8 +317,9 @@ class MainActivity : Activity() {
         var dy = 0f
         entete.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { dx = card.x - e.rawX; dy = card.y - e.rawY }
+                android.view.MotionEvent.ACTION_DOWN -> { dx = card.x - e.rawX; dy = card.y - e.rawY; prise(card, true) }
                 android.view.MotionEvent.ACTION_MOVE -> { card.x = e.rawX + dx; card.y = e.rawY + dy }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> prise(card, false)
             }
             true
         }
@@ -300,6 +333,7 @@ class MainActivity : Activity() {
             val b = Photos.miniature(this, id, 640)
             if (b != null) runOnUiThread { img.setImageBitmap(b) }
         }.start()
+        apparition(card)
         return card
     }
 
@@ -308,6 +342,7 @@ class MainActivity : Activity() {
         revPhotos = Photos.rev
         nettoyerPhotos()
         defilePhotos?.let { scrollPhotos = it.scrollX }
+        val premiere = panPhotos == null
         panPhotos?.let { couche.removeView(it) }
         panPhotos = null
         defilePhotos = null
@@ -350,7 +385,8 @@ class MainActivity : Activity() {
         var ddy = 0f
         entete.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { ddx = pan.translationX - e.rawX; ddy = pan.translationY - e.rawY }
+                android.view.MotionEvent.ACTION_DOWN -> { ddx = pan.translationX - e.rawX; ddy = pan.translationY - e.rawY; prise(pan, true) }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> prise(pan, false)
                 android.view.MotionEvent.ACTION_MOVE -> {
                     photoX = e.rawX + ddx
                     photoY = e.rawY + ddy
@@ -379,6 +415,7 @@ class MainActivity : Activity() {
             cadre.setOnTouchListener { v, e ->
                 when (e.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> {
+                        v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
                         tx = e.rawX
                         ty = e.rawY
                         sortie = null
@@ -401,6 +438,8 @@ class MainActivity : Activity() {
                         }
                     }
                     android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(260)
+                            .setInterpolator(android.view.animation.OvershootInterpolator(2.5f)).start()
                         if (sortie != null) {
                             sortie = null
                             Photos.demander()
@@ -429,6 +468,12 @@ class MainActivity : Activity() {
         pan.translationY = photoY
         panPhotos = pan
         defilePhotos = defile
+        if (premiere) {
+            pan.alpha = 0f
+            pan.translationY = photoY + dp(60)
+            pan.animate().alpha(1f).translationY(photoY).setDuration(350)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
         val sx = if (choisie != null) scrollPhotos else 0
         defile.post { defile.scrollTo(sx, 0) }
     }
