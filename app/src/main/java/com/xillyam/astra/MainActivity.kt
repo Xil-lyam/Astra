@@ -222,9 +222,73 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private val cartesPhoto = HashMap<Long, LinearLayout>()
+
+    private fun nettoyerPhotos() {
+        val ok = Photos.detachees()
+        for (id in cartesPhoto.keys.toList()) {
+            if (id !in ok) {
+                couche.removeView(cartesPhoto[id])
+                cartesPhoto.remove(id)
+            }
+        }
+    }
+
+    private fun cartePhoto(id: Long): LinearLayout {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = GradientDrawable().apply {
+            setColor(Color.argb(215, 4, 18, 24))
+            setStroke(dp(2), Color.parseColor("#FFB300"))
+            cornerRadius = dp(10).toFloat()
+        }
+        card.elevation = dp(10).toFloat()
+        val titre = TextView(this).apply {
+            text = "PHOTO · que veux-tu en faire ?"
+            textSize = 10f
+            setTextColor(Color.parseColor("#FFB300"))
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(dp(10), dp(8), dp(10), dp(6))
+        }
+        val fermer = TextView(this).apply {
+            text = "X"
+            textSize = 13f
+            setTextColor(Color.parseColor("#FFB300"))
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { Photos.retirerDetachee(id) }
+        }
+        val entete = LinearLayout(this)
+        entete.orientation = LinearLayout.HORIZONTAL
+        entete.gravity = Gravity.CENTER_VERTICAL
+        entete.addView(titre, LinearLayout.LayoutParams(0, -2, 1f))
+        entete.addView(fermer)
+        var dx = 0f
+        var dy = 0f
+        entete.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { dx = card.x - e.rawX; dy = card.y - e.rawY }
+                android.view.MotionEvent.ACTION_MOVE -> { card.x = e.rawX + dx; card.y = e.rawY + dy }
+            }
+            true
+        }
+        val img = android.widget.ImageView(this)
+        img.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        val lp = LinearLayout.LayoutParams(dp(200), dp(200))
+        lp.setMargins(dp(8), 0, dp(8), dp(10))
+        card.addView(entete)
+        card.addView(img, lp)
+        Thread {
+            val b = Photos.miniature(this, id, 640)
+            if (b != null) runOnUiThread { img.setImageBitmap(b) }
+        }.start()
+        return card
+    }
+
     private fun synchroPhotos() {
         if (Photos.rev == revPhotos) return
         revPhotos = Photos.rev
+        nettoyerPhotos()
         defilePhotos?.let { scrollPhotos = it.scrollX }
         panPhotos?.let { couche.removeView(it) }
         panPhotos = null
@@ -255,7 +319,7 @@ class MainActivity : Activity() {
             setTextColor(CYAN)
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             setPadding(dp(12), dp(6), dp(12), dp(6))
-            setOnClickListener { Photos.vider() }
+            setOnClickListener { Photos.fermerBandeau() }
         }
         val entete = LinearLayout(this)
         entete.orientation = LinearLayout.HORIZONTAL
@@ -289,7 +353,45 @@ class MainActivity : Activity() {
             val img = android.widget.ImageView(this)
             img.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
             cadre.addView(img, FrameLayout.LayoutParams(dp(104), dp(104)))
-            cadre.setOnClickListener { Photos.choisir(id) }
+            var tx = 0f
+            var ty = 0f
+            var sortie: LinearLayout? = null
+            cadre.setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        tx = e.rawX
+                        ty = e.rawY
+                        sortie = null
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        if (sortie == null && Math.abs(e.rawY - ty) > dp(28)) {
+                            val c = cartePhoto(id)
+                            cartesPhoto[id]?.let { couche.removeView(it) }
+                            cartesPhoto[id] = c
+                            couche.addView(c, FrameLayout.LayoutParams(-2, -2))
+                            Photos.detacher(id)
+                            v.parent.requestDisallowInterceptTouchEvent(true)
+                            sortie = c
+                        }
+                        sortie?.let { c ->
+                            val loc = IntArray(2)
+                            couche.getLocationOnScreen(loc)
+                            c.translationX = e.rawX - loc[0] - dp(108)
+                            c.translationY = e.rawY - loc[1] - dp(40)
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        if (sortie != null) {
+                            sortie = null
+                            Photos.demander()
+                        } else if (e.actionMasked == android.view.MotionEvent.ACTION_UP &&
+                            Math.abs(e.rawX - tx) < dp(10) && Math.abs(e.rawY - ty) < dp(10)) {
+                            Photos.choisir(id)
+                        }
+                    }
+                }
+                true
+            }
             val lp = LinearLayout.LayoutParams(-2, -2)
             lp.setMargins(dp(3), 0, dp(3), 0)
             rang.addView(cadre, lp)

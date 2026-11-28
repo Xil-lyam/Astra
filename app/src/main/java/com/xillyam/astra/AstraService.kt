@@ -311,6 +311,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             return
         }
         Journal.ajouter("Toi : " + texte)
+        Photos.parole = { t -> dernier = System.currentTimeMillis(); Thread { parler(t) }.start() }
         if (Regex("""(laisse|garde|épingle|epingle)[- a-z]{0,6}(ça|ca|cela|ceci)($|[ ,.!])""").containsMatchIn(bas)) {
             val m = if (Cartes.epingler()) "D'accord, je la laisse là." else "Il n'y a rien à garder."
             dernier = System.currentTimeMillis()

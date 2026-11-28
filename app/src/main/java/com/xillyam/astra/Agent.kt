@@ -42,6 +42,7 @@ object Agent {
         "Si la personne parle de WhatsApp pour un message, appelle envoyer_whatsapp. Pour les vues de son statut WhatsApp, appelle vues_statut_whatsapp. " +
         "Pour appeler quelqu'un (nom de contact, ou numéro dit à voix haute : recopie ses mots tels quels dans numero, sans les convertir en chiffres), appelle appeler. Quand la personne répond oui, ok ou vas-y juste après une demande d'appel, appelle confirmer_appel ; si elle dit non ou annule, appelle annuler_appel. " +
         "Pour voir ou choisir des photos de la galerie du téléphone, appelle montrer_photos (dossier en anglais comme Screenshots, Camera, WhatsApp Images ; jours pour les plus récentes). Pour fermer les photos, appelle fermer_photos. " +
+        "Quand une photo a été choisie et que la personne veut l'envoyer ou la partager, appelle partager_photo (appli : WhatsApp, Messenger... ou vide). " +
         "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
         "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
@@ -96,6 +97,9 @@ object Agent {
             JSONObject().put("dossier", p("string", "Nom du dossier de la galerie : Camera, Screenshots, WhatsApp Images, Download... Vide pour toutes")).put("jours", p("integer", "Ne garder que les photos des N derniers jours, 0 pour toutes")),
             emptyList()))
         .put(outil("fermer_photos", "Ferme l'affichage des photos.", JSONObject(), emptyList()))
+        .put(outil("partager_photo", "Partage la photo choisie dans une appli. La personne choisit ensuite le contact à l'écran.",
+            JSONObject().put("appli", p("string", "WhatsApp, Messenger... ou vide pour le menu de partage")),
+            emptyList()))
         .put(outil("etat_claude", "Va voir dans l'appli Claude si sa tâche est finie. Seulement si la personne demande où en est Claude.", JSONObject(), emptyList()))
 
     private fun duree(s: Int): String =
@@ -158,6 +162,7 @@ object Agent {
             "demander_chatgpt" -> return ChatGpt.demarrer(ctx, a.optString("requete"))
             "demander_claude" -> return ClaudeAppli.demarrer(ctx, a.optString("requete"))
             "etat_claude" -> return ClaudeAppli.etat(ctx)
+            "partager_photo" -> return Photos.partager(ctx, a.optString("appli"))
             "montrer_photos" -> return Photos.montrer(ctx, a.optString("dossier"), a.optInt("jours", 0))
             "fermer_photos" -> { Photos.vider(); return "C'est fermé." }
             "appeler" -> return Appel.demarrer(ctx, a.optString("contact"), a.optString("numero"))

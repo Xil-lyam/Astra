@@ -20,12 +20,41 @@ object Photos {
     @Volatile private var ids: List<Long> = emptyList()
     val cache = ConcurrentHashMap<Long, Bitmap>()
 
+    @Volatile var active: Long? = null
+    @Volatile var parole: ((String) -> Unit)? = null
+    private val detach = java.util.concurrent.CopyOnWriteArrayList<Long>()
+
+    fun detachees(): List<Long> = detach.toList()
+
+    // Photo sortie du bandeau : pas de change() ici, pour ne pas reconstruire le bandeau pendant le geste.
+    fun detacher(id: Long) {
+        if (id !in detach) detach.add(id)
+        active = id
+    }
+
+    fun retirerDetachee(id: Long) {
+        detach.remove(id)
+        if (active == id) active = detach.lastOrNull()
+        change()
+    }
+
+    fun fermerBandeau() {
+        ids = emptyList()
+        choisie = null
+        cache.clear()
+        change()
+    }
+
+    fun demander() {
+        parole?.invoke("Que veux-tu faire de cette photo ?")
+    }
+
     fun liste(): List<Long> = ids
 
     fun uri(id: Long): Uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
 
     // La photo que tu as touchee : sert aux prochaines actions (envoyer, decrire...).
-    fun uriChoisie(): Uri? = choisie?.let { uri(it) }
+    fun uriChoisie(): Uri? = (active ?: choisie)?.let { uri(it) }
 
     private fun change() {
         rev++
@@ -38,10 +67,33 @@ object Photos {
     }
 
     fun vider() {
+        detach.clear()
+        active = null
         ids = emptyList()
         choisie = null
         cache.clear()
         change()
+    }
+
+    // Partage la photo choisie : WhatsApp ou Messenger si demande, sinon le menu Android.
+    fun partager(ctx: Context, appli: String): String {
+        val u = uriChoisie() ?: return "Aucune photo n'est choisie."
+        val i = Intent(Intent.ACTION_SEND)
+        i.type = "image/*"
+        i.putExtra(Intent.EXTRA_STREAM, u)
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val a = AstraAccess.norm(appli)
+        val pkg = if (a.contains("whatsapp")) "com.whatsapp" else if (a.contains("messenger")) "com.facebook.orca" else ""
+        val direct = pkg.isNotEmpty() && ctx.packageManager.getLaunchIntentForPackage(pkg) != null
+        if (direct) i.setPackage(pkg)
+        return try {
+            if (direct) ctx.startActivity(i)
+            else ctx.startActivity(Intent.createChooser(i, "Partager").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (direct) "Choisis le contact à l'écran." else "Choisis l'appli à l'écran."
+        } catch (e: Exception) {
+            Journal.ajouter("[photo] " + e.javaClass.simpleName)
+            "Je n'ai pas pu partager la photo."
+        }
     }
 
     private fun permission(ctx: Context): Boolean {
@@ -90,14 +142,14 @@ object Photos {
         return "Voilà " + res.size + " photos. Fais défiler et touche celle que tu veux."
     }
 
-    fun miniature(ctx: Context, id: Long): Bitmap? {
+    fun miniature(ctx: Context, id: Long, taille: Int = 240): Bitmap? {
         try {
             val u = uri(id)
             val o = BitmapFactory.Options()
             o.inJustDecodeBounds = true
             ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o) }
             var s = 1
-            while (o.outWidth / (s * 2) >= 240 && o.outHeight / (s * 2) >= 240) s *= 2
+            while (o.outWidth / (s * 2) >= taille && o.outHeight / (s * 2) >= taille) s *= 2
             val o2 = BitmapFactory.Options()
             o2.inSampleSize = s
             val b = ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o2) } ?: return null
