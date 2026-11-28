@@ -45,6 +45,7 @@ object Agent {
         "Quand une photo a été choisie et que la personne veut l'envoyer ou la partager, appelle partager_photo (appli : WhatsApp, Messenger, ChatGPT... ou vide ; contact : le nom de la personne si elle en donne un ; consigne : pour ChatGPT, ce qu'il doit faire de la photo). " +
         "Si la personne demande clairement qu'Astra s'éteigne ou s'arrête complètement de fonctionner, appelle eteindre_astra. Si elle demande une pause, de se mettre en veille ou de ne plus écouter pour le moment, appelle mettre_en_pause. " +
         "Pour prendre une photo ou filmer avec l'appareil photo du téléphone (pas les photos de la galerie), appelle prendre_photo ou prendre_video. camera vaut avant pour de face ou selfie, arriere pour de derrière, vide si la personne ne précise pas. " +
+        "Pour une capture d'écran (screenshot), appelle capture_ecran. " +
         "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
         "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
@@ -103,6 +104,7 @@ object Agent {
             JSONObject().put("appli", p("string", "WhatsApp, Messenger, ChatGPT... ou vide pour le menu de partage")).put("contact", p("string", "Nom du contact à qui envoyer la photo, sinon vide")).put("consigne", p("string", "Pour ChatGPT : ce qu'il doit faire de la photo (améliorer, décrire...), sinon vide")),
             emptyList()))
         .put(outil("etat_claude", "Va voir dans l'appli Claude si sa tâche est finie. Seulement si la personne demande où en est Claude.", JSONObject(), emptyList()))
+        .put(outil("capture_ecran", "Fait une capture d'écran (screenshot) de ce qui est affiché sur le téléphone. Pas pour une vidéo de l'écran.", JSONObject(), emptyList()))
         .put(outil("prendre_photo", "Ouvre l'appareil photo du téléphone et prend une photo. Jamais pour les photos de la galerie.",
             JSONObject().put("camera", p("string", "avant pour de face ou selfie, arriere pour de derrière, vide si non précisé")),
             emptyList()))
@@ -124,6 +126,7 @@ object Agent {
             "mettre_en_pause" -> { AstraService.ordreAgent = "pause"; return "D'accord, je me mets en pause." }
             "prendre_photo" -> return AppareilPhoto.prendre(ctx, false, a.optString("camera"), 0)
             "prendre_video" -> return AppareilPhoto.prendre(ctx, true, a.optString("camera"), a.optInt("secondes", 30))
+            "capture_ecran" -> return AstraAccess.instance?.capture() ?: "L'accessibilité d'Astra n'est pas activée."
             "ouvrir_appli" -> return AppLauncher.ouvrir(ctx, a.optString("nom"))
             "lampe" -> {
                 val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager

@@ -441,6 +441,14 @@ class AstraAccess : AccessibilityService() {
         return msg
     }
 
+    // Capture d'ecran : action systeme, la photo va dans le dossier Screenshots.
+    fun capture(): String {
+        if (android.os.Build.VERSION.SDK_INT < 28) return "Ce téléphone est trop ancien pour la capture d'écran."
+        Thread.sleep(400)
+        val ok = performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        return if (ok) "Capture d'écran faite." else "Je n'ai pas pu faire la capture d'écran."
+    }
+
     // ChatGPT ouvert avec la photo jointe : on ecrit la consigne et on envoie.
     fun envoyerPhotoChatGpt(consigne: String): String {
         paquetPret("com.openai.chatgpt") ?: return diag("ChatGPT ne s'est pas ouvert.")
