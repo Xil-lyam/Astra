@@ -9,7 +9,7 @@ import java.net.URL
 
 object ChatGpt {
     private const val PAQUET = "com.openai.chatgpt"
-    @Volatile private var occupe = false
+    @Volatile var occupe = false
 
     fun demarrer(ctx: Context, question: String): String {
         if (question.isBlank()) return "Que dois-je demander à ChatGPT ?"

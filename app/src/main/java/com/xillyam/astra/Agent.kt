@@ -40,6 +40,7 @@ object Agent {
         "devine ce que la personne voulait dire (« cloud » veut dire Claude, « astre » veut dire Astra). " +
         "Si la phrase contient plusieurs ordres, appelle plusieurs outils d'un coup, 3 au maximum. " +
         "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
+        "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
@@ -77,6 +78,8 @@ object Agent {
             listOf("contact")))
         .put(outil("demander_chatgpt", "Pose une question à ChatGPT (savoir, explication, information) et lit sa réponse. Jamais pour un ordre comme ouvrir, allumer, écrire un message.",
             JSONObject().put("requete", p("string", "La question à poser")), listOf("requete")))
+        .put(outil("demander_claude", "Écrit la demande dans l'appli Claude et prévient quand c'est fini, sans lire la réponse. Seulement si la personne cite Claude.",
+            JSONObject().put("requete", p("string", "La demande à écrire dans Claude")), listOf("requete")))
 
     private fun duree(s: Int): String =
         if (s < 60) "$s secondes"
@@ -136,6 +139,7 @@ object Agent {
             "envoyer_message" -> return Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"))
             "envoyer_sms" -> return Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"), true)
             "demander_chatgpt" -> return ChatGpt.demarrer(ctx, a.optString("requete"))
+            "demander_claude" -> return ClaudeAppli.demarrer(ctx, a.optString("requete"))
             "recherche_web" -> {
                 val q = a.optString("requete")
                 if (q.isBlank()) return "Que dois-je chercher ?"

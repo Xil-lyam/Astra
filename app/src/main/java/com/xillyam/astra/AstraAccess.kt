@@ -143,7 +143,7 @@ class AstraAccess : AccessibilityService() {
     private fun enGeneration(): Boolean =
         parcourir(racine()) { n ->
             val l = norm(libelle(n))
-            !saisie(n) && (l.startsWith("stop") || l.startsWith("arreter"))
+            !saisie(n) && (l.startsWith("stop") || l.startsWith("arreter") || l.startsWith("interrompre"))
         } != null
 
     private fun bruitUI(t: String): Boolean {
@@ -191,5 +191,43 @@ class AstraAccess : AccessibilityService() {
         }
         if (reponse.isNotEmpty()) return reponse
         throw IllegalStateException(diag("ChatGPT n'a pas répondu."))
+    }
+
+    fun ecrireClaude(question: String) {
+        attendre(10000) { racine() } ?: throw IllegalStateException(diag("Claude ne s'est pas ouvert."))
+        Thread.sleep(3000)
+        val champ = attendre(8000) { parcourir(racine()) { saisie(it) } }
+            ?: throw IllegalStateException(diag("Je ne trouve pas la zone de texte de Claude."))
+        ecrire(champ, question)
+        Thread.sleep(1000)
+        val env = attendre(5000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l == "envoyer" || l == "send" || l.startsWith("envoyer le message") || l.startsWith("send message"))
+            }
+        } ?: throw IllegalStateException(diag("Je ne trouve pas le bouton Envoyer de Claude."))
+        cliquer(env)
+
+        val debut = System.currentTimeMillis()
+        var vu = false
+        var ancien = ""
+        var stable = 0
+        Thread.sleep(3000)
+        while (System.currentTimeMillis() - debut < 150000) {
+            Thread.sleep(1000)
+            val gen = enGeneration()
+            if (gen) vu = true
+            val l = ArrayList<String>()
+            textes(racine(), l)
+            val h = l.joinToString("|")
+            if (h == ancien && !gen) {
+                stable++
+                if (vu && stable >= 2) return
+                if (!vu && System.currentTimeMillis() - debut > 20000 && stable >= 4) return
+            } else {
+                stable = 0
+                ancien = h
+            }
+        }
     }
 }
