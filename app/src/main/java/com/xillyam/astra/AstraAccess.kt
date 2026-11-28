@@ -280,10 +280,21 @@ class AstraAccess : AccessibilityService() {
     }
 
     fun claudeTermine(): Boolean? {
-        attendre(8000) { racine() } ?: return null
+        attendre(8000) {
+            val r = racine()
+            if (r != null && r.packageName?.toString() == "com.anthropic.claude") r else null
+        } ?: return null
         Thread.sleep(2500)
-        val r = racine() ?: return null
-        if (r.packageName?.toString() != "com.anthropic.claude") return null
-        return !enGeneration()
+        if (!enGeneration()) return true
+        // le bouton stop peut rester affiche : on regarde si le texte bouge encore
+        val a = ArrayList<String>()
+        textes(racine(), a)
+        for (k in 0 until 3) {
+            Thread.sleep(2500)
+            val b = ArrayList<String>()
+            textes(racine(), b)
+            if (b != a) return false
+        }
+        return true
     }
 }

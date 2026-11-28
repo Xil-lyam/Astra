@@ -17,7 +17,7 @@ object ClaudeAppli {
     fun demarrer(ctx: Context, demande: String): String {
         if (demande.isBlank()) return "Que dois-je écrire dans Claude ?"
         if (ChatGpt.occupe) return "Je suis déjà en train d'écrire dans une appli."
-        if (enCours) return "Claude travaille déjà sur une tâche."
+        if (enCours && System.currentTimeMillis() - debutTache < 90000) return "Claude travaille déjà sur une tâche."
         val acc = AstraAccess.instance
             ?: return "Il faut activer l'accessibilité d'Astra dans les paramètres."
         val i = ctx.packageManager.getLaunchIntentForPackage(PAQUET)
