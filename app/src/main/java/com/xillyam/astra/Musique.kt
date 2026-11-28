@@ -103,7 +103,7 @@ object Musique {
                     .build()
                 focus = f
             }
-            am.requestAudioFocus(f)
+            f?.let { am.requestAudioFocus(it) }
         } catch (e: Exception) { }
     }
 
