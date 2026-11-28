@@ -267,6 +267,18 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             if (System.currentTimeMillis() - Messagerie.t > 60000) {
                 Messagerie.annuler()
             } else {
+                val nbMots = bas.trim().split(Regex("\\s+")).size
+                val veutAnnuler = Regex("annul|laisse tomber|laisse tombé|abandonn|oublie|tant pis").containsMatchIn(bas) ||
+                    (nbMots <= 3 && Regex("\\b(n+o+n+|no|now|nan|nope|aux)\\b").containsMatchIn(bas)) ||
+                    (nbMots <= 6 && Regex("\\brien\\b").containsMatchIn(bas))
+                if (veutAnnuler) {
+                    Messagerie.annuler()
+                    Journal.ajouter("Toi : " + texte)
+                    Journal.ajouter("Astra : D'accord, j'annule.")
+                    dernier = System.currentTimeMillis()
+                    parler("D'accord, j'annule.")
+                    return
+                }
                 Journal.ajouter("Toi : " + texte)
                 val m = Messagerie.suite(this, texte) { r ->
                     Journal.ajouter("Astra : " + r)
