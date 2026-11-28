@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
+import java.text.Normalizer
 
 object Appel {
     private class Cible(val nom: String, val numero: String, val mobile: Boolean)
@@ -38,6 +39,68 @@ object Appel {
             if (m.length >= 2 && lev(m, mc) <= tol) return 2
         }
         return 9
+    }
+
+    private val UN = mapOf("un" to 1, "une" to 1, "deux" to 2, "trois" to 3, "quatre" to 4, "cinq" to 5, "six" to 6, "sept" to 7, "huit" to 8, "neuf" to 9)
+    private val DIX = mapOf("dix" to 10, "onze" to 11, "douze" to 12, "treize" to 13, "quatorze" to 14, "quinze" to 15, "seize" to 16)
+    private val DIZ = mapOf("vingt" to 20, "vingts" to 20, "trente" to 30, "quarante" to 40, "cinquante" to 50, "soixante" to 60)
+    private val SUITE = setOf("sept", "huit", "neuf")
+
+    private fun vingt(t: String?): Boolean = t == "vingt" || t == "vingts"
+
+    // Lit un numero dit en francais : chaque nombre dit est ecrit tel quel, puis tout est colle.
+    // « zero dix-neuf quatre cent trente quatre-vingt-dix » -> 01943090
+    private fun parserNumero(s: String): String {
+        val brut = s.trim()
+        val sans = Normalizer.normalize(brut.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
+        val connus = UN.keys + DIX.keys + DIZ.keys + setOf("zero", "cent", "plus")
+        val w = ArrayList<String>()
+        for (t in sans.split(Regex("[^a-z0-9]+"))) {
+            if (t.isEmpty() || t == "et") continue
+            w.add(if (t !in connus && t.endsWith("s") && t.dropLast(1) in connus) t.dropLast(1) else t)
+        }
+        val plus = brut.startsWith("+") || w.firstOrNull() == "plus"
+        val sb = StringBuilder()
+        var i = 0
+        while (i < w.size) {
+            val t = w[i]
+            if (t.all { it.isDigit() }) { sb.append(t); i++; continue }
+            if (t == "zero") { sb.append("0"); i++; continue }
+            var v = -1
+            var j = i
+            val u0 = UN[t] ?: 0
+            if (u0 >= 2 && w.getOrNull(j + 1) == "cent") { v = u0 * 100; j += 2 }
+            else if (t == "cent") { v = 100; j += 1 }
+            val x = w.getOrNull(j)
+            val y = w.getOrNull(j + 1)
+            val z = w.getOrNull(j + 2)
+            var tail = -1
+            var n = 0
+            if (x == "quatre" && vingt(y)) {
+                tail = 80; n = 2
+                if (z != null && z in DIX) {
+                    tail += DIX[z]!!; n = 3
+                    val b = w.getOrNull(j + 3)
+                    if (z == "dix" && b != null && b in SUITE) { tail += UN[b]!!; n = 4 }
+                } else if (z != null && z in UN) { tail += UN[z]!!; n = 3 }
+            } else if (x != null && x in DIZ) {
+                tail = DIZ[x]!!; n = 1
+                if (x == "soixante" && y != null && y in DIX) {
+                    tail += DIX[y]!!; n = 2
+                    if (y == "dix" && z != null && z in SUITE) { tail += UN[z]!!; n = 3 }
+                } else if (y != null && y in UN && !(y == "quatre" && vingt(z))) { tail += UN[y]!!; n = 2 }
+            } else if (x != null && x in DIX) {
+                tail = DIX[x]!!; n = 1
+                if (x == "dix" && y != null && y in SUITE) { tail += UN[y]!!; n = 2 }
+            } else if (x != null && x in UN) { tail = UN[x]!!; n = 1 }
+            if (v >= 0 || tail >= 0) {
+                sb.append((if (v >= 0) v else 0) + (if (tail >= 0) tail else 0))
+                i = j + n
+            } else {
+                i++
+            }
+        }
+        return (if (plus && sb.isNotEmpty()) "+" else "") + sb.toString()
     }
 
     private fun chiffres(s: String): String {
@@ -77,7 +140,7 @@ object Appel {
     fun demarrer(ctx: Context, contact: String, numero: String): String {
         attente = null
         val cible: Cible
-        val num = chiffres(numero)
+        val num = chiffres(parserNumero(numero))
         if (num.isNotEmpty()) {
             val nu = num.removePrefix("+")
             if (nu.length < 8 || nu.length > 15) return "Ce numéro n'a pas l'air complet, peux-tu le répéter ?"
