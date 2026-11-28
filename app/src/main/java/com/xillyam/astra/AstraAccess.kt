@@ -526,7 +526,8 @@ class AstraAccess : AccessibilityService() {
     // Appareil photo : photo ou video, camera avant ou arriere.
     private fun versCamera(l: String, cote: String): Boolean {
         if (!(l.startsWith("passer") || l.startsWith("switch") || l.startsWith("basculer") ||
-              l.startsWith("bascule") || l.startsWith("changer") || l.startsWith("retourner") || l.startsWith("flip"))) return false
+              l.startsWith("bascule") || l.startsWith("changer") || l.startsWith("retourner") || l.startsWith("flip") ||
+              l.startsWith("inverser") || l.startsWith("reverse") || l.startsWith("tourner"))) return false
         return if (cote == "avant") {
             l.contains("avant") || l.contains("frontal") || l.contains("selfie") || l.contains("front")
         } else {
@@ -556,12 +557,60 @@ class AstraAccess : AccessibilityService() {
         return l.startsWith("arreter") || l.startsWith("stop") || l.startsWith("terminer") || l.startsWith("end ")
     }
 
+    private fun modeVideo(l: String): Boolean =
+        l == "video" || l == "videos" || (l.startsWith("video ") && l.length < 14)
+
+    private fun toucher(x: Float, y: Float): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val chemin = android.graphics.Path()
+            chemin.moveTo(x, y)
+            val g = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(chemin, 0L, 80L))
+                .build()
+            dispatchGesture(g, null, null)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // Bouton rond sans nom : le plus proche du centre, dans le bas de l'ecran.
+    private fun declencheurCentre(): AccessibilityNodeInfo? {
+        val dm = resources.displayMetrics
+        val ecranL = dm.widthPixels
+        val ecranH = dm.heightPixels
+        var meilleur: AccessibilityNodeInfo? = null
+        var score = Int.MAX_VALUE
+        fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+            if (n == null || prof > 40) return
+            if (!saisie(n) && n.isClickable && n.isVisibleToUser) {
+                val r = android.graphics.Rect()
+                n.getBoundsInScreen(r)
+                val larg = r.width()
+                val haut = r.height()
+                if (r.centerY() > ecranH * 0.62 && larg >= ecranL / 12 && larg <= ecranL / 2 &&
+                    Math.abs(larg - haut) <= larg / 3) {
+                    val s = Math.abs(r.centerX() - ecranL / 2)
+                    if (s < score) {
+                        score = s
+                        meilleur = n
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+        }
+        visite(racine(), 0)
+        return if (score > ecranL / 6) null else meilleur
+    }
+
     fun cameraAction(video: Boolean, cote: String, duree: Int): String {
-        attendre(10000) {
+        val dm = resources.displayMetrics
+        val fenetre = attendre(8000) {
             val r = racine()
             val p = r?.packageName?.toString() ?: ""
-            if (r != null && p.contains("cam", ignoreCase = true)) r else null
-        } ?: return diag("L'appareil photo ne s'est pas ouvert.")
+            if (r != null && p.isNotEmpty() && p != packageName && p != "com.android.systemui") r else null
+        }
+        Journal.ajouter("[camera] fenetre=" + (fenetre?.packageName ?: "illisible") + " video=" + video + " cote=" + cote)
         Thread.sleep(2500)
         if (cote.isNotEmpty()) {
             val b = parcourir(racine()) { n -> !saisie(n) && versCamera(norm(libelle(n)), cote) }
@@ -570,18 +619,45 @@ class AstraAccess : AccessibilityService() {
                 Thread.sleep(1500)
             }
         }
-        val dec = attendre(6000) { parcourir(racine()) { declencheur(it, video) } }
-            ?: return diag("Je ne trouve pas le bouton de l'appareil photo.")
-        cliquer(dec)
+        var mode = "libelle"
+        var dec = attendre(3000) { parcourir(racine()) { declencheur(it, video) } }
+        if (dec == null && video) {
+            val onglet = parcourir(racine()) { n -> !saisie(n) && modeVideo(norm(libelle(n))) }
+            if (onglet != null) {
+                cliquer(onglet)
+                Thread.sleep(1500)
+            }
+            dec = attendre(3000) { parcourir(racine()) { declencheur(it, true) } }
+        }
+        if (dec == null) {
+            dec = declencheurCentre()
+            mode = "position"
+        }
+        var px = dm.widthPixels / 2f
+        var py = dm.heightPixels * 0.9f
+        val appui: Boolean
+        if (dec != null) {
+            val r = android.graphics.Rect()
+            dec.getBoundsInScreen(r)
+            px = r.exactCenterX()
+            py = r.exactCenterY()
+            appui = cliquer(dec) || toucher(px, py)
+        } else {
+            mode = "geste"
+            appui = toucher(px, py)
+        }
+        Journal.ajouter("[camera] appui=" + mode + " ok=" + appui)
+        if (!appui) return diag("Je ne trouve pas le bouton de l'appareil photo.")
         var msg = "Photo prise."
         if (video) {
             Thread.sleep(duree * 1000L)
-            val stop = attendre(4000) { parcourir(racine()) { arretVideo(it) } }
-                ?: parcourir(racine()) { declencheur(it, true) }
-                ?: return diag("Je ne trouve pas le bouton pour arrêter la vidéo.")
-            cliquer(stop)
+            val stop = attendre(3000) { parcourir(racine()) { arretVideo(it) } } ?: declencheurCentre()
+            val ok = if (stop != null) (cliquer(stop) || toucher(px, py)) else toucher(px, py)
+            Journal.ajouter("[camera] arret ok=" + ok)
+            if (!ok) return diag("Je ne trouve pas le bouton pour arrêter la vidéo.")
             msg = "Vidéo enregistrée."
         }
+        if (mode != "libelle") msg += " Vérifie dans ta galerie."
         Thread.sleep(1500)
         try {
             val retour = packageManager.getLaunchIntentForPackage(packageName)

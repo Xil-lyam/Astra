@@ -4,3 +4,4 @@ local.properties
 *.apk
 backup_ui_avant_patch/
 backup_ui_jarvis/
+backup_camera/
