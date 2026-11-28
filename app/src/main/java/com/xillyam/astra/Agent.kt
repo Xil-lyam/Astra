@@ -34,6 +34,36 @@ object Agent {
         return r
     }
 
+    private var contacts: String? = null
+    private var contactsT = 0L
+
+    // Noms seulement (pas de numeros), 120 maximum, favoris d'abord.
+    private fun listeContacts(ctx: Context): String {
+        val now = System.currentTimeMillis()
+        contacts?.let { if (now - contactsT < 300000) return it }
+        val noms = LinkedHashSet<String>()
+        try {
+            if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                val c = ctx.contentResolver.query(
+                    android.provider.ContactsContract.Contacts.CONTENT_URI,
+                    arrayOf(android.provider.ContactsContract.Contacts.DISPLAY_NAME),
+                    android.provider.ContactsContract.Contacts.HAS_PHONE_NUMBER + " = 1", null,
+                    "starred DESC, display_name ASC"
+                )
+                c?.use {
+                    while (it.moveToNext() && noms.size < 120) {
+                        val n = (it.getString(0) ?: "").trim()
+                        if (n.isNotEmpty()) noms.add(n)
+                    }
+                }
+            }
+        } catch (e: Exception) { }
+        val r = noms.joinToString(", ")
+        contacts = r
+        contactsT = now
+        return r
+    }
+
     private fun systeme(ctx: Context): String =
         "Tu es Astra, assistant vocal en français sur un téléphone Android. " +
         "La phrase vient d'une reconnaissance vocale et peut contenir des erreurs : " +
@@ -50,6 +80,8 @@ object Agent {
         "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
         "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
+        "Contacts du téléphone : " + listeContacts(ctx) + ". " +
+        "Si un nom entendu ressemble à un contact de la liste, utilise le nom exact du contact. Si deux contacts ou plus peuvent correspondre, ou si la demande est trop floue pour agir sans risque (message, appel), ne fais rien et pose une seule question courte pour savoir lequel. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -313,7 +345,7 @@ object Agent {
         hist.add(Pair("user", texte))
         hist.add(Pair("assistant", if (LireMessages.lu) "Messages lus à voix haute." else final))
         LireMessages.lu = false
-        while (hist.size > 6) hist.removeAt(0)
+        while (hist.size > 12) hist.removeAt(0)
         return final
     }
 }
