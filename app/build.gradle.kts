@@ -3,16 +3,26 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Les cles viennent des secrets GitHub (variables d'environnement) au moment de la compilation.
+fun cleBuild(nom: String): String = "\"" + (System.getenv(nom) ?: "").trim() + "\""
+
 android {
     namespace = "com.xillyam.astra"
     compileSdk = 34
 
     defaultConfig {
+        buildConfigField("String", "GROQ_KEY", cleBuild("GROQ_KEY"))
+        buildConfigField("String", "MISTRAL_KEY", cleBuild("MISTRAL_KEY"))
+        buildConfigField("String", "OPENROUTER_KEY", cleBuild("OPENROUTER_KEY"))
         applicationId = "com.xillyam.astra"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
         versionName = "0.1"
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

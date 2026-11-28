@@ -253,8 +253,10 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun cle(): String =
-        getSharedPreferences("astra", Context.MODE_PRIVATE).getString("cle", "")?.trim() ?: ""
+    private fun cle(): String {
+        val s = getSharedPreferences("astra", Context.MODE_PRIVATE).getString("cle", "")?.trim() ?: ""
+        return if (s.isNotEmpty()) s else BuildConfig.GROQ_KEY
+    }
 
     private fun traiter(pcm: ByteArray) {
         val texte = transcrire(pcm).trim()

@@ -72,7 +72,7 @@ object Agent {
         "Si la personne parle de WhatsApp pour un message, appelle envoyer_whatsapp. Pour les vues de son statut WhatsApp, appelle vues_statut_whatsapp. " +
         "Pour appeler quelqu'un (nom de contact, ou numéro dit à voix haute : recopie ses mots tels quels dans numero, sans les convertir en chiffres), appelle appeler. Quand la personne répond oui, ok ou vas-y juste après une demande d'appel, appelle confirmer_appel ; si elle dit non ou annule, appelle annuler_appel. " +
         "Pour voir ou choisir des photos de la galerie du téléphone, appelle montrer_photos (dossier en anglais comme Screenshots, Camera, WhatsApp Images ; jours pour les plus récentes). Pour fermer les photos, appelle fermer_photos. " +
-        "Quand une photo a été choisie et que la personne veut l'envoyer ou la partager, appelle partager_photo (appli : WhatsApp, Messenger, ChatGPT... ou vide ; contact : le nom de la personne si elle en donne un ; consigne : pour ChatGPT, ce qu'il doit faire de la photo). " +
+        "Quand une photo a été choisie et que la personne veut l'envoyer ou la partager, appelle partager_photo (appli : WhatsApp, Messenger, ChatGPT... ou vide ; contact : le nom de la personne si elle en donne un ; consigne : pour ChatGPT, ce qu'il doit faire de la photo). Pour « envoie cette photo à [nom] sur WhatsApp (ou Messenger) », remplis toujours appli et contact (nom exact du contact) : Astra envoie la photo toute seule, ne demande jamais à la personne de choisir à l'écran. Si le nom du contact manque, demande seulement « À qui ? ». " +
         "Si la personne demande clairement qu'Astra s'éteigne ou s'arrête complètement de fonctionner, appelle eteindre_astra. Si elle demande une pause, de se mettre en veille ou de ne plus écouter pour le moment, appelle mettre_en_pause. " +
         "Pour prendre une photo ou filmer avec l'appareil photo du téléphone (pas les photos de la galerie), appelle prendre_photo ou prendre_video. camera vaut avant pour de face ou selfie, arriere pour de derrière, vide si la personne ne précise pas. " +
         "Pour une capture d'écran (screenshot), appelle capture_ecran. " +
@@ -138,8 +138,8 @@ object Agent {
             JSONObject().put("dossier", p("string", "Nom du dossier de la galerie : Camera, Screenshots, WhatsApp Images, Download... Vide pour toutes")).put("jours", p("integer", "Ne garder que les photos des N derniers jours, 0 pour toutes")),
             emptyList()))
         .put(outil("fermer_photos", "Ferme l'affichage des photos.", JSONObject(), emptyList()))
-        .put(outil("partager_photo", "Partage la photo choisie dans une appli. La personne choisit ensuite le contact à l'écran.",
-            JSONObject().put("appli", p("string", "WhatsApp, Messenger, ChatGPT... ou vide pour le menu de partage")).put("contact", p("string", "Nom du contact à qui envoyer la photo, sinon vide")).put("consigne", p("string", "Pour ChatGPT : ce qu'il doit faire de la photo (améliorer, décrire...), sinon vide")),
+        .put(outil("partager_photo", "Envoie la photo choisie à un contact dans WhatsApp ou Messenger, toute seule : Astra choisit le contact et appuie sur Envoyer. Sans appli, ouvre seulement le menu de partage.",
+            JSONObject().put("appli", p("string", "WhatsApp, Messenger, ChatGPT... ou vide pour le menu de partage")).put("contact", p("string", "Nom exact du contact à qui envoyer la photo. Toujours rempli quand la personne donne un nom.")).put("consigne", p("string", "Pour ChatGPT : ce qu'il doit faire de la photo (améliorer, décrire...), sinon vide")),
             emptyList()))
         .put(outil("etat_claude", "Va voir dans l'appli Claude si sa tâche est finie. Seulement si la personne demande où en est Claude.", JSONObject(), emptyList()))
         .put(outil("capture_ecran", "Fait une capture d'écran (screenshot) de ce qui est affiché sur le téléphone. Pas pour une vidéo de l'écran.", JSONObject(), emptyList()))
@@ -171,7 +171,7 @@ object Agent {
     }
 
     // Une seule question a Groq, sans outils : explique l'echec et propose une solution.
-    private fun suiteEchec(cle: String, demande: String, echecs: String): String {
+    private fun suiteEchec(ctx: Context, cle: String, demande: String, echecs: String): String {
         try {
             val msgs = JSONArray()
             msgs.put(JSONObject().put("role", "system").put("content",
@@ -179,20 +179,10 @@ object Agent {
                 "Dis en une ou deux phrases courtes, sans markdown ni emoji, ce qui n'a pas marché, sans inventer de cause, " +
                 "puis propose UNE solution simple (autre orthographe du nom, réessayer, faire autrement). Termine par une question courte."))
             msgs.put(JSONObject().put("role", "user").put("content", "Demande : " + demande + ". Résultat de l'échec : " + echecs))
-            val corps = JSONObject().put("model", MODELE).put("messages", msgs)
-                .put("temperature", 0.3).put("reasoning_effort", "low")
-            val c = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
-            c.requestMethod = "POST"
-            c.connectTimeout = 10000
-            c.readTimeout = 20000
-            c.doOutput = true
-            c.setRequestProperty("Authorization", "Bearer " + cle)
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(corps.toString().toByteArray(Charsets.UTF_8)) }
-            val code = c.responseCode
-            val flux = if (code in 200..299) c.inputStream else c.errorStream
-            val rep = flux?.bufferedReader()?.use { it.readText() } ?: ""
-            c.disconnect()
+            val corps = JSONObject().put("messages", msgs).put("temperature", 0.3).put("reasoning_effort", "low")
+            val res = Cerveau.appeler(ctx, corps, 10000, 20000, true)
+            val code = res.code
+            val rep = res.rep
             if (code != 200) return echecs
             val m = JSONObject(rep).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
             val t = if (m.isNull("content")) "" else m.getString("content").trim()
@@ -313,58 +303,20 @@ object Agent {
         val corps = JSONObject().put("model", MODELE).put("messages", msgs)
             .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.3).put("reasoning_effort", "low")
 
-        var code = -1
-        var rep = ""
-        try {
-            val c = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
-            c.requestMethod = "POST"
-            c.connectTimeout = 15000
-            c.readTimeout = 30000
-            c.doOutput = true
-            c.setRequestProperty("Authorization", "Bearer " + cle)
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(corps.toString().toByteArray(Charsets.UTF_8)) }
-            code = c.responseCode
-            val flux = if (code in 200..299) c.inputStream else c.errorStream
-            rep = flux?.bufferedReader()?.use { it.readText() } ?: ""
-            c.disconnect()
-        } catch (e: Exception) {
-            Journal.ajouter("Groq : " + e.javaClass.simpleName)
-            return "Je n'arrive pas à joindre Groq."
+        val res = Cerveau.appeler(ctx, corps, 15000, 30000)
+        val code = res.code
+        val rep = res.rep
+        if (code == -1) {
+            Journal.ajouter("Cerveau : aucun serveur joignable")
+            return "Je n'arrive pas à joindre mes serveurs."
         }
-        if (code == 401 || code == 403) return "Ma clé Groq est refusée."
-        var essai = 0
-        var surSecours = false
-        while (essai < 2 && ((code == 400 && rep.contains("validation failed", ignoreCase = true)) || (code == 429 && !surSecours))) {
-            essai++
-            val autre = code == 429 || essai == 2
-            if (autre) surSecours = true
-            Journal.ajouter("Groq : nouvel essai " + essai + (if (autre) " (modele de secours)" else ""))
-            try {
-                corps.put("model", if (autre) "openai/gpt-oss-120b" else MODELE)
-                corps.put("temperature", 0.2)
-                val c2 = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
-                c2.requestMethod = "POST"
-                c2.connectTimeout = 15000
-                c2.readTimeout = 30000
-                c2.doOutput = true
-                c2.setRequestProperty("Authorization", "Bearer " + cle)
-                c2.setRequestProperty("Content-Type", "application/json")
-                c2.outputStream.use { it.write(corps.toString().toByteArray(Charsets.UTF_8)) }
-                code = c2.responseCode
-                val flux2 = if (code in 200..299) c2.inputStream else c2.errorStream
-                rep = flux2?.bufferedReader()?.use { it.readText() } ?: ""
-                c2.disconnect()
-            } catch (e: Exception) {
-                break
-            }
-        }
+        if (code == 401 || code == 403) return "Mes clés sont refusées, vérifie-les dans les paramètres."
         if (code == 429) {
-            Journal.ajouter("Groq : limite atteinte " + rep.take(120))
-            return "J'ai atteint la limite de Groq, réessaie dans une minute."
+            Journal.ajouter("Cerveau : tous les modèles gratuits sont à leur limite")
+            return "J'ai atteint la limite de tous mes modèles gratuits, réessaie dans une minute."
         }
         if (code != 200) {
-            Journal.ajouter("Groq : erreur " + code + " " + rep.take(120))
+            Journal.ajouter("Cerveau : erreur " + code + " " + rep.take(120))
             return "Je n'ai pas compris, peux-tu répéter ?"
         }
 
@@ -412,7 +364,7 @@ object Agent {
             return "Je n'ai pas compris, peux-tu répéter ?"
         }
 
-        val corrige = if (echecs.isNotEmpty()) (bons.joinToString(" ") + " " + suiteEchec(cle, texte, echecs.joinToString(" | "))).trim() else reponse
+        val corrige = if (echecs.isNotEmpty()) (bons.joinToString(" ") + " " + suiteEchec(ctx, cle, texte, echecs.joinToString(" | "))).trim() else reponse
         val final = if (corrige.isBlank()) "Je n'ai pas compris." else corrige
         hist.add(Pair("user", texte))
         hist.add(Pair("assistant", (if (LireMessages.lu) "Messages lus à voix haute." else final) + (if (resume.isEmpty()) "" else " [actions : " + resume.joinToString(" ; ") + "]")))

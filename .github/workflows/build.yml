@@ -21,6 +21,10 @@ jobs:
         with:
           gradle-version: 8.9
       - name: Build debug APK
+        env:
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          MISTRAL_KEY: ${{ secrets.MISTRAL_KEY }}
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:

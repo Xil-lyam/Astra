@@ -550,7 +550,7 @@ class MainActivity : Activity() {
         val demarrer = bouton("DÉMARRER") {
             val k = cle.text.toString().trim()
             if (k.isNotEmpty()) prefs.edit().putString("cle", k).apply()
-            if (prefs.getString("cle", "").isNullOrBlank()) {
+            if (prefs.getString("cle", "").isNullOrBlank() && BuildConfig.GROQ_KEY.isBlank()) {
                 Toast.makeText(this, "Entre ta clé Groq dans les paramètres", Toast.LENGTH_LONG).show()
                 ouvrirPanneau()
             } else {
@@ -603,6 +603,16 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(prefs.getString("cle", ""))
         }
+        fun champCle(indice: String, nom: String) = EditText(this).apply {
+            hint = indice
+            setHintTextColor(Color.parseColor("#3C7A86"))
+            setTextColor(CYAN)
+            typeface = Typeface.MONOSPACE
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(prefs.getString(nom, ""))
+        }
+        val cleOr = champCle("Clé OpenRouter (facultatif)", "cle_openrouter")
+        val cleMi = champCle("Clé Mistral (facultatif)", "cle_mistral")
         val etiqNoms = TextView(this).apply {
             text = "NOMS EXACTS (un par ligne)"
             textSize = 11f
@@ -621,7 +631,9 @@ class MainActivity : Activity() {
             setText(Noms.texte(this@MainActivity))
         }
         val enreg = bouton("ENREGISTRER") {
-            prefs.edit().putString("cle", cle.text.toString().trim()).apply()
+            prefs.edit().putString("cle", cle.text.toString().trim())
+                .putString("cle_openrouter", cleOr.text.toString().trim())
+                .putString("cle_mistral", cleMi.text.toString().trim()).apply()
             Noms.sauver(this, noms.text.toString())
             Toast.makeText(this, "Clé enregistrée", Toast.LENGTH_SHORT).show()
             fermerPanneau()
@@ -634,7 +646,7 @@ class MainActivity : Activity() {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         val etiquette = TextView(this).apply {
-            text = "CLÉ GROQ"
+            text = "CLÉS API"
             textSize = 11f
             setTextColor(Color.parseColor("#3C7A86"))
             typeface = Typeface.MONOSPACE
@@ -665,6 +677,8 @@ class MainActivity : Activity() {
             addView(titreP)
             addView(etiquette)
             addView(cle)
+            addView(cleOr)
+            addView(cleMi)
             addView(enreg, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
             addView(note)
             addView(acces, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })

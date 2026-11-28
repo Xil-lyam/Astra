@@ -517,9 +517,17 @@ class AstraAccess : AccessibilityService() {
         } ?: return diag("Je ne trouve pas " + contact + " dans le partage.")
         cliquer(res)
         Thread.sleep(1500)
-        val env = attendre(6000) { parcourir(racine()) { boutonEnvoyer(it) } }
-            ?: return diag("Je ne trouve pas le bouton Envoyer.")
-        cliquer(env)
+        // WhatsApp demande souvent deux appuis : le contact choisi, puis l'apercu de la photo.
+        var envois = 0
+        while (envois < 3) {
+            val env = attendre(if (envois == 0) 6000L else 3500L) { parcourir(racine()) { boutonEnvoyer(it) } }
+            if (env == null) break
+            cliquer(env)
+            envois++
+            Thread.sleep(1800)
+        }
+        if (envois == 0) return diag("Je ne trouve pas le bouton Envoyer.")
+        Journal.ajouter("[photo] " + envois + " appui(s) sur Envoyer")
         return "Photo envoyée à " + contact + "."
     }
 
