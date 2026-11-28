@@ -9,11 +9,13 @@ object Messagerie {
     @Volatile var t = 0L
     private var contact = ""
     private var message = ""
+    private var sms = false
 
-    fun annuler() { etape = 0; contact = ""; message = "" }
+    fun annuler() { etape = 0; contact = ""; message = ""; sms = false }
 
-    fun demarrer(ctx: Context, c: String, m: String): String {
+    fun demarrer(ctx: Context, c: String, m: String, parSms: Boolean = false): String {
         if (c.isBlank()) return "À qui dois-je écrire ?"
+        sms = parSms
         contact = c.trim()
         t = System.currentTimeMillis()
         if (m.isBlank()) {
@@ -51,6 +53,14 @@ object Messagerie {
         if (Regex("\\b(oui|okay|ok|envoie|envoi|confirme|vas-y|d'accord|go)\\b").containsMatchIn(b)) {
             val c = contact
             val m = message
+            if (sms) {
+                etape = 0
+                Thread {
+                    val r = try { Sms.envoyer(ctx, c, m) } catch (e: Exception) { "Je n'ai pas pu envoyer le SMS." }
+                    fin(r)
+                }.start()
+                return "J'envoie."
+            }
             val acc = AstraAccess.instance
             if (acc == null) {
                 annuler()

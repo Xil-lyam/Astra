@@ -68,8 +68,11 @@ object Agent {
             JSONObject().put("pourcent", p("integer", "De 0 à 100")), listOf("pourcent")))
         .put(outil("recherche_web", "Ouvre une recherche Google dans le navigateur.",
             JSONObject().put("requete", p("string", "Texte à chercher")), listOf("requete")))
-        .put(outil("envoyer_message", "Écrit un message à un contact dans Messenger. Si la personne n'a pas dit le texte du message, laisse message vide. N'appelle pas ouvrir_appli en plus.",
+        .put(outil("envoyer_message", "Écrit un message à un contact dans Messenger (jamais pour un SMS ou un texto). Si la personne n'a pas dit le texte du message, laisse message vide. N'appelle pas ouvrir_appli en plus.",
             JSONObject().put("contact", p("string", "Nom du contact")).put("message", p("string", "Texte à envoyer, vide si non donné")),
+            listOf("contact")))
+        .put(outil("envoyer_sms", "Envoie un SMS (texto, message texte) à un contact. Si la personne n'a pas dit le texte, laisse message vide. N'appelle pas ouvrir_appli en plus.",
+            JSONObject().put("contact", p("string", "Nom du contact ou numéro")).put("message", p("string", "Texte du SMS, vide si non donné")),
             listOf("contact")))
 
     private fun duree(s: Int): String =
@@ -128,6 +131,7 @@ object Agent {
                 return "Volume à $n pour cent."
             }
             "envoyer_message" -> return Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"))
+            "envoyer_sms" -> return Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"), true)
             "recherche_web" -> {
                 val q = a.optString("requete")
                 if (q.isBlank()) return "Que dois-je chercher ?"
