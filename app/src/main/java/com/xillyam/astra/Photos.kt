@@ -76,24 +76,45 @@ object Photos {
     }
 
     // Partage la photo choisie : WhatsApp ou Messenger si demande, sinon le menu Android.
-    fun partager(ctx: Context, appli: String): String {
+    fun partager(ctx: Context, appli: String, contact: String = "", consigne: String = ""): String {
         val u = uriChoisie() ?: return "Aucune photo n'est choisie."
         val i = Intent(Intent.ACTION_SEND)
         i.type = "image/*"
         i.putExtra(Intent.EXTRA_STREAM, u)
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         val a = AstraAccess.norm(appli)
-        val pkg = if (a.contains("whatsapp")) "com.whatsapp" else if (a.contains("messenger")) "com.facebook.orca" else ""
+        val pkg = if (a.contains("whatsapp")) "com.whatsapp" else if (a.contains("messenger")) "com.facebook.orca" else if (a.contains("chatgpt") || a.contains("chat gpt")) "com.openai.chatgpt" else ""
         val direct = pkg.isNotEmpty() && ctx.packageManager.getLaunchIntentForPackage(pkg) != null
         if (direct) i.setPackage(pkg)
         return try {
             if (direct) ctx.startActivity(i)
             else ctx.startActivity(Intent.createChooser(i, "Partager").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            if (direct) "Choisis le contact à l'écran." else "Choisis l'appli à l'écran."
+            if (direct && pkg == "com.openai.chatgpt") {
+                val acc = AstraAccess.instance
+                if (acc == null) "L'accessibilité n'est pas activée, écris la consigne dans ChatGPT."
+                else acc.envoyerPhotoChatGpt(if (consigne.isBlank()) "Améliore cette photo" else consigne)
+            } else if (direct && contact.isNotBlank()) {
+                val acc = AstraAccess.instance
+                if (acc == null) {
+                    "L'accessibilité n'est pas activée, choisis le contact à l'écran."
+                } else {
+                    val r = acc.envoyerPhotoA(contact, pkg)
+                    retour(ctx)
+                    r
+                }
+            } else if (direct) "Choisis le contact à l'écran." else "Choisis l'appli à l'écran."
         } catch (e: Exception) {
             Journal.ajouter("[photo] " + e.javaClass.simpleName)
             "Je n'ai pas pu partager la photo."
         }
+    }
+
+    private fun retour(ctx: Context) {
+        try {
+            val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            ctx.startActivity(i)
+        } catch (e: Exception) { }
     }
 
     private fun permission(ctx: Context): Boolean {

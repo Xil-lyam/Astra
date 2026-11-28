@@ -329,6 +329,65 @@ class AstraAccess : AccessibilityService() {
         return "Ton statut a été vu par " + v + (if (v == "1") " personne." else " personnes.")
     }
 
+    private fun paquetPret(pkg: String): AccessibilityNodeInfo? =
+        attendre(12000) {
+            val r = racine()
+            if (r != null && r.packageName?.toString() == pkg) r else null
+        }
+
+    private fun boutonEnvoyer(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n)) return false
+        val l = norm(libelle(n))
+        return l == "envoyer" || l == "send" || l == "envoyer un message" || l == "send a message" ||
+            l.startsWith("envoyer le message") || l.startsWith("send message")
+    }
+
+    // Ecran de partage de WhatsApp ou Messenger, deja ouvert avec la photo.
+    fun envoyerPhotoA(contact: String, pkg: String): String {
+        val cible = norm(contact)
+        if (cible.isEmpty()) return "Je n'ai pas compris le nom."
+        val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
+        paquetPret(pkg) ?: return diag("L'écran de partage ne s'est pas ouvert.")
+        Thread.sleep(2000)
+        var champ = attendre(2500) { parcourir(racine()) { saisie(it) } }
+        if (champ == null) {
+            val b = attendre(4000) {
+                parcourir(racine()) { n ->
+                    val l = norm(libelle(n))
+                    !saisie(n) && !n.isEditable && (l.startsWith("rechercher") || l.startsWith("search"))
+                }
+            }
+            if (b != null) cliquer(b)
+            champ = attendre(4000) { parcourir(racine()) { saisie(it) } }
+        }
+        if (champ == null) return diag("Je ne trouve pas la recherche du partage.")
+        ecrire(champ, contact)
+        Thread.sleep(2000)
+        val res = attendre(6000) {
+            parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
+        } ?: return diag("Je ne trouve pas " + contact + " dans le partage.")
+        cliquer(res)
+        Thread.sleep(1500)
+        val env = attendre(6000) { parcourir(racine()) { boutonEnvoyer(it) } }
+            ?: return diag("Je ne trouve pas le bouton Envoyer.")
+        cliquer(env)
+        return "Photo envoyée à " + contact + "."
+    }
+
+    // ChatGPT ouvert avec la photo jointe : on ecrit la consigne et on envoie.
+    fun envoyerPhotoChatGpt(consigne: String): String {
+        paquetPret("com.openai.chatgpt") ?: return diag("ChatGPT ne s'est pas ouvert.")
+        Thread.sleep(3500)
+        val champ = attendre(8000) { parcourir(racine()) { saisie(it) } }
+            ?: return diag("Je ne trouve pas la zone de texte de ChatGPT.")
+        if (!ecrire(champ, consigne)) return diag("Je n'arrive pas à écrire dans ChatGPT.")
+        Thread.sleep(1000)
+        val env = attendre(5000) { parcourir(racine()) { boutonEnvoyer(it) } }
+            ?: return diag("Je ne trouve pas le bouton Envoyer de ChatGPT.")
+        cliquer(env)
+        return "C'est envoyé à ChatGPT avec la photo. Regarde le résultat dans ChatGPT."
+    }
+
     private fun textes(n: AccessibilityNodeInfo?, l: MutableList<String>) {
         if (n == null || l.size >= 200) return
         val t = (n.text?.toString() ?: "").trim()
