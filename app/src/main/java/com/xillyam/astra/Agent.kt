@@ -83,6 +83,8 @@ object Agent {
         "Contacts du téléphone : " + listeContacts(ctx) + ". " +
         "Si un nom entendu ressemble à un contact de la liste, utilise le nom exact du contact. Si deux contacts ou plus peuvent correspondre, ou si la demande est trop floue pour agir sans risque (message, appel), ne fais rien et pose une seule question courte pour savoir lequel. " +
         "Si la personne corrige ta dernière action (« non », « pas ça », « je voulais dire », « pas lui »), ne répète pas l'ancienne action : refais-la avec la correction en appelant le bon outil. Si l'action d'origine était un message envoyé ou un appel déjà parti, dis-le et demande confirmation avant de la refaire. Si elle dit juste non sans précision, demande ce qu'elle voulait. Les crochets [actions : …] de l'historique sont des notes internes : ne les écris jamais dans tes réponses. " +
+        "Mémoire sur la personne : " + Memoire.texte(ctx) + ". Utilise les surnoms pour retrouver le bon contact : dans les outils, mets toujours le nom exact du contact, jamais le surnom. " +
+        "Si la personne demande de retenir quelque chose (« retiens que maman c'est... », « souviens-toi que... »), appelle retenir : surnom et contact pour un surnom de contact, fait pour une autre information courte. Si elle demande d'oublier, appelle oublier avec le surnom ou le mot concerné ; pour tout oublier (sujet tout), demande d'abord confirmation. N'enregistre jamais un mot de passe, un code, un numéro de carte ou une information de santé. Si elle corrige un nom que tu avais mal compris, propose une seule fois de retenir la correction. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -149,6 +151,11 @@ object Agent {
         .put(outil("lire_messages", "Donne et lit à voix haute les derniers messages reçus (SMS, WhatsApp, Messenger), d'un contact précis ou les plus récents si aucun nom n'est dit. Jamais pour écrire ou envoyer un message.",
             JSONObject().put("contact", p("string", "Nom du contact, vide pour tous les contacts")).put("nombre", p("integer", "Combien de messages, 2 si non précisé")).put("appli", p("string", "sms, whatsapp ou messenger, vide pour toutes")),
             emptyList()))
+        .put(outil("retenir", "Retient une information pour plus tard : un surnom de contact (surnom + contact) ou une préférence courte (fait). Seulement si la personne demande de retenir ou de se souvenir.",
+            JSONObject().put("surnom", p("string", "Mot dit pour désigner un contact : maman, mon chef... vide si ce n'est pas un surnom")).put("contact", p("string", "Nom exact du contact correspondant au surnom")).put("fait", p("string", "Autre information courte à retenir, vide si c'est un surnom")),
+            emptyList()))
+        .put(outil("oublier", "Oublie un surnom ou une information retenue. Pour tout oublier, sujet vaut tout, seulement après confirmation.",
+            JSONObject().put("sujet", p("string", "Le surnom ou un mot de l'information à oublier, ou tout")), listOf("sujet")))
         .put(outil("eteindre_astra", "Éteint complètement Astra. Seulement si la personne demande clairement qu'Astra s'éteigne ou s'arrête de fonctionner. Jamais pour une simple demande de se taire.", JSONObject(), emptyList()))
         .put(outil("mettre_en_pause", "Met Astra en pause : elle n'écoute plus jusqu'à ce que la personne dise Astra. Pour pause, veille, ne plus écouter un moment.", JSONObject(), emptyList()))
 
@@ -199,6 +206,8 @@ object Agent {
 
     private fun faire(ctx: Context, nom: String, a: JSONObject): String {
         when (nom) {
+            "retenir" -> return Memoire.retenir(ctx, a.optString("surnom"), a.optString("contact"), a.optString("fait"))
+            "oublier" -> return Memoire.oublier(ctx, a.optString("sujet"))
             "eteindre_astra" -> { AstraService.ordreAgent = "eteindre"; return "D'accord, je m'éteins." }
             "mettre_en_pause" -> { AstraService.ordreAgent = "pause"; return "D'accord, je me mets en pause." }
             "prendre_photo" -> return AppareilPhoto.prendre(ctx, false, a.optString("camera"), 0)
