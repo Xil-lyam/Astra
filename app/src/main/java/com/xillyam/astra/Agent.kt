@@ -207,7 +207,7 @@ object Agent {
         for ((r, t) in hist) msgs.put(JSONObject().put("role", r).put("content", t))
         msgs.put(JSONObject().put("role", "user").put("content", texte))
         val corps = JSONObject().put("model", MODELE).put("messages", msgs)
-            .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.3)
+            .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.3).put("reasoning_effort", "low")
 
         var code = -1
         var rep = ""
@@ -230,11 +230,15 @@ object Agent {
         }
         if (code == 401 || code == 403) return "Ma clé Groq est refusée."
         var essai = 0
-        while (code == 400 && rep.contains("validation failed", ignoreCase = true) && essai < 3) {
+        var surSecours = false
+        while (essai < 2 && ((code == 400 && rep.contains("validation failed", ignoreCase = true)) || (code == 429 && !surSecours))) {
             essai++
-            Journal.ajouter("Groq : nouvel essai " + essai)
+            val autre = code == 429 || essai == 2
+            if (autre) surSecours = true
+            Journal.ajouter("Groq : nouvel essai " + essai + (if (autre) " (modele de secours)" else ""))
             try {
-                corps.put("temperature", if (essai == 1) 0.0 else if (essai == 2) 0.5 else 0.8)
+                corps.put("model", if (autre) "openai/gpt-oss-120b" else MODELE)
+                corps.put("temperature", 0.2)
                 val c2 = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
                 c2.requestMethod = "POST"
                 c2.connectTimeout = 15000
@@ -250,6 +254,10 @@ object Agent {
             } catch (e: Exception) {
                 break
             }
+        }
+        if (code == 429) {
+            Journal.ajouter("Groq : limite atteinte " + rep.take(120))
+            return "J'ai atteint la limite de Groq, réessaie dans une minute."
         }
         if (code != 200) {
             Journal.ajouter("Groq : erreur " + code + " " + rep.take(120))
@@ -298,7 +306,7 @@ object Agent {
         val final = if (reponse.isBlank()) "Je n'ai pas compris." else reponse
         hist.add(Pair("user", texte))
         hist.add(Pair("assistant", final))
-        while (hist.size > 12) hist.removeAt(0)
+        while (hist.size > 6) hist.removeAt(0)
         return final
     }
 }
