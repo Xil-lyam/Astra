@@ -295,6 +295,12 @@ object Agent {
     }
 
     fun executer(ctx: Context, cle: String, texte: String): String {
+        val dmRoot = ctx.resources.displayMetrics
+        val repRoot = try { RootControl.traiter(ctx, texte, dmRoot.widthPixels, dmRoot.heightPixels) } catch (e: Exception) { null }
+        if (repRoot != null) {
+            Journal.ajouter("[root] " + repRoot)
+            return repRoot
+        }
         LireMessages.lu = false
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content", systeme(ctx)))
