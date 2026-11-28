@@ -218,15 +218,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             stopSelf()
             return
         }
-        val ouv = Regex("(?:ouvre|ouvrir|lance|lancer)\\s+(.+)").find(bas)
-        if (ouv != null) {
-            val msg = AppLauncher.ouvrir(this, ouv.groupValues[1])
-            dernier = System.currentTimeMillis()
-            Journal.ajouter("Astra : " + msg)
-            parler(msg)
-            return
-        }
-        val reponse = chat(texte)
+        val reponse = Agent.executer(this, cle(), texte)
         dernier = System.currentTimeMillis()
         Journal.ajouter("Astra : " + reponse)
         parler(reponse)

@@ -1,0 +1,206 @@
+package com.xillyam.astra
+
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.provider.AlarmClock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object Agent {
+    private const val MODELE = "openai/gpt-oss-20b"
+    private const val MAX = 3
+    private val hist = ArrayList<Pair<String, String>>()
+    private var applis: String? = null
+
+    private fun listeApplis(ctx: Context): String {
+        applis?.let { return it }
+        val pm = ctx.packageManager
+        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val noms = pm.queryIntentActivities(i, 0)
+            .map { it.loadLabel(pm).toString() }.distinct().sorted().take(150)
+        val r = noms.joinToString(", ")
+        applis = r
+        return r
+    }
+
+    private fun systeme(ctx: Context): String =
+        "Tu es Astra, assistant vocal en français sur un téléphone Android. " +
+        "La phrase vient d'une reconnaissance vocale et peut contenir des erreurs : " +
+        "devine ce que la personne voulait dire (« cloud » veut dire Claude, « astre » veut dire Astra). " +
+        "Si la phrase contient plusieurs ordres, appelle plusieurs outils d'un coup, 3 au maximum. " +
+        "Si c'est une question ou une conversation, réponds en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
+        "Applis installées : " + listeApplis(ctx) + "."
+
+    private fun p(type: String, desc: String): JSONObject =
+        JSONObject().put("type", type).put("description", desc)
+
+    private fun outil(nom: String, desc: String, props: JSONObject, req: List<String>): JSONObject {
+        val params = JSONObject().put("type", "object").put("properties", props)
+            .put("required", JSONArray(req))
+        val f = JSONObject().put("name", nom).put("description", desc).put("parameters", params)
+        return JSONObject().put("type", "function").put("function", f)
+    }
+
+    private fun outils(): JSONArray = JSONArray()
+        .put(outil("ouvrir_appli", "Ouvre UNE application installée. Un appel par appli.",
+            JSONObject().put("nom", p("string", "Nom de l'application")), listOf("nom")))
+        .put(outil("lampe", "Allume ou éteint la lampe torche.",
+            JSONObject().put("allumer", p("boolean", "true pour allumer, false pour éteindre")), listOf("allumer")))
+        .put(outil("minuteur", "Lance un minuteur.",
+            JSONObject().put("secondes", p("integer", "Durée en secondes")), listOf("secondes")))
+        .put(outil("alarme", "Programme une alarme.",
+            JSONObject().put("heure", p("integer", "Heure de 0 à 23")).put("minute", p("integer", "Minute de 0 à 59")),
+            listOf("heure", "minute")))
+        .put(outil("heure_date", "Donne l'heure et la date.", JSONObject(), emptyList()))
+        .put(outil("batterie", "Donne le niveau de batterie.", JSONObject(), emptyList()))
+        .put(outil("volume", "Règle le volume multimédia.",
+            JSONObject().put("pourcent", p("integer", "De 0 à 100")), listOf("pourcent")))
+        .put(outil("recherche_web", "Ouvre une recherche Google dans le navigateur.",
+            JSONObject().put("requete", p("string", "Texte à chercher")), listOf("requete")))
+
+    private fun duree(s: Int): String =
+        if (s < 60) "$s secondes"
+        else if (s % 60 == 0) "${s / 60} minutes"
+        else "${s / 60} minutes ${s % 60} secondes"
+
+    private fun faire(ctx: Context, nom: String, a: JSONObject): String {
+        when (nom) {
+            "ouvrir_appli" -> return AppLauncher.ouvrir(ctx, a.optString("nom"))
+            "lampe" -> {
+                val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                val id = cm.cameraIdList.firstOrNull {
+                    cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                } ?: return "Pas de lampe sur ce téléphone."
+                val on = a.optBoolean("allumer", true)
+                cm.setTorchMode(id, on)
+                return if (on) "Lampe allumée." else "Lampe éteinte."
+            }
+            "minuteur" -> {
+                val s = a.optInt("secondes", 0)
+                if (s <= 0) return "Quelle durée ?"
+                val i = Intent(AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(AlarmClock.EXTRA_LENGTH, s)
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+                return "Minuteur de " + duree(s) + " lancé."
+            }
+            "alarme" -> {
+                val h = a.optInt("heure", -1)
+                val m = a.optInt("minute", 0)
+                if (h !in 0..23 || m !in 0..59) return "À quelle heure ?"
+                val i = Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, h)
+                    .putExtra(AlarmClock.EXTRA_MINUTES, m)
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+                return "Alarme réglée à $h heures $m."
+            }
+            "heure_date" -> {
+                val f = SimpleDateFormat("EEEE d MMMM yyyy, HH 'heures' mm", Locale.FRENCH)
+                return "Nous sommes le " + f.format(Date()) + "."
+            }
+            "batterie" -> {
+                val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                val n = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                return "Batterie à $n pour cent."
+            }
+            "volume" -> {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val mx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                val n = a.optInt("pourcent", 50).coerceIn(0, 100)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, (mx * n / 100).coerceIn(0, mx), 0)
+                return "Volume à $n pour cent."
+            }
+            "recherche_web" -> {
+                val q = a.optString("requete")
+                if (q.isBlank()) return "Que dois-je chercher ?"
+                val i = Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=" + URLEncoder.encode(q, "UTF-8")))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+                return "Je cherche " + q + "."
+            }
+        }
+        return "Je ne sais pas faire ça."
+    }
+
+    fun executer(ctx: Context, cle: String, texte: String): String {
+        val msgs = JSONArray()
+        msgs.put(JSONObject().put("role", "system").put("content", systeme(ctx)))
+        for ((r, t) in hist) msgs.put(JSONObject().put("role", r).put("content", t))
+        msgs.put(JSONObject().put("role", "user").put("content", texte))
+        val corps = JSONObject().put("model", MODELE).put("messages", msgs)
+            .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.3)
+
+        var code = -1
+        var rep = ""
+        try {
+            val c = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.doOutput = true
+            c.setRequestProperty("Authorization", "Bearer " + cle)
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(corps.toString().toByteArray(Charsets.UTF_8)) }
+            code = c.responseCode
+            val flux = if (code in 200..299) c.inputStream else c.errorStream
+            rep = flux?.bufferedReader()?.use { it.readText() } ?: ""
+            c.disconnect()
+        } catch (e: Exception) {
+            Journal.ajouter("Groq : " + e.javaClass.simpleName)
+            return "Je n'arrive pas à joindre Groq."
+        }
+        if (code == 401 || code == 403) return "Ma clé Groq est refusée."
+        if (code != 200) {
+            Journal.ajouter("Groq : erreur " + code + " " + rep.take(120))
+            return "Je n'ai pas compris, peux-tu répéter ?"
+        }
+
+        val reponse: String
+        try {
+            val m = JSONObject(rep).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+            val calls = m.optJSONArray("tool_calls")
+            if (calls != null && calls.length() > 0) {
+                val sorties = ArrayList<String>()
+                val n = minOf(calls.length(), MAX)
+                for (k in 0 until n) {
+                    val f = calls.getJSONObject(k).getJSONObject("function")
+                    val nom = f.optString("name")
+                    val args = try { JSONObject(f.optString("arguments", "{}").ifBlank { "{}" }) }
+                               catch (e: Exception) { JSONObject() }
+                    val s = try { faire(ctx, nom, args) } catch (e: Exception) { "Je n'ai pas pu faire " + nom + "." }
+                    Journal.ajouter("[" + nom + "] " + s)
+                    sorties.add(s)
+                    if (k < n - 1) Thread.sleep(800)
+                }
+                if (calls.length() > MAX) sorties.add("Je n'ai fait que les " + MAX + " premières.")
+                reponse = sorties.joinToString(" ")
+            } else {
+                reponse = if (m.isNull("content")) "" else m.getString("content").trim()
+            }
+        } catch (e: Exception) {
+            Journal.ajouter("Groq : réponse illisible")
+            return "Je n'ai pas compris, peux-tu répéter ?"
+        }
+
+        val final = if (reponse.isBlank()) "Je n'ai pas compris." else reponse
+        hist.add(Pair("user", texte))
+        hist.add(Pair("assistant", final))
+        while (hist.size > 12) hist.removeAt(0)
+        return final
+    }
+}
