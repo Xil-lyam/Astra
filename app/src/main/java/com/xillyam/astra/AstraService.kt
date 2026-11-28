@@ -1,0 +1,312 @@
+package com.xillyam.astra
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import kotlin.math.sqrt
+
+class AstraService : Service(), TextToSpeech.OnInitListener {
+
+    companion object {
+        const val RATE = 16000
+        const val SYSTEME = "Tu t'appelles Astra, assistant vocal en français sur un téléphone Android. " +
+            "Réponds en 1 ou 2 phrases courtes, sans markdown ni emoji."
+        val APPEL = Regex("\\b(astr|ostra|hastra|aster)\\w*")
+    }
+
+    @Volatile private var actif = false
+    @Volatile private var parle = false
+    @Volatile private var debutParle = 0L
+    @Volatile private var finParle = 0L
+    @Volatile private var dernier = 0L
+    private var tts: TextToSpeech? = null
+    private var ttsPret = false
+    private var wake: PowerManager.WakeLock? = null
+    private val historique = JSONArray()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("astra", "Astra", NotificationManager.IMPORTANCE_LOW))
+        val notif = Notification.Builder(this, "astra")
+            .setContentTitle("Astra écoute")
+            .setContentText("Dis « Astra » pour me parler")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(1, notif)
+        }
+        if (!actif) {
+            actif = true
+            Journal.actif = true
+            Journal.ajouter("Démarrage...")
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "astra:ecoute")
+            wake?.acquire()
+            tts = TextToSpeech(this, this)
+            Thread { boucle() }.start()
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        actif = false
+        Journal.actif = false
+        tts?.shutdown()
+        if (wake?.isHeld == true) wake?.release()
+        super.onDestroy()
+    }
+
+    override fun onInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) {
+            Journal.ajouter("Voix indisponible")
+            return
+        }
+        tts?.setLanguage(Locale.FRENCH)
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { finirParole() }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { finirParole() }
+        })
+        ttsPret = true
+        parler("Astra prête")
+    }
+
+    private fun finirParole() {
+        finParle = System.currentTimeMillis()
+        parle = false
+    }
+
+    private fun parler(t: String) {
+        if (!ttsPret || t.isBlank()) return
+        debutParle = System.currentTimeMillis()
+        parle = true
+        tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "astra")
+    }
+
+    private fun versOctets(b: ShortArray, n: Int): ByteArray {
+        val o = ByteArray(n * 2)
+        for (i in 0 until n) {
+            val v = b[i].toInt()
+            o[i * 2] = (v and 0xFF).toByte()
+            o[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+        }
+        return o
+    }
+
+    private fun boucle() {
+        val tailleMin = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = AudioRecord(
+            MediaRecorder.AudioSource.MIC, RATE,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(tailleMin, 16000) * 2
+        )
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            Journal.ajouter("Micro indisponible")
+            rec.release()
+            stopSelf()
+            return
+        }
+        rec.startRecording()
+        Journal.ajouter("À l'écoute")
+        val buf = ShortArray(1600)
+        val pcm = ByteArrayOutputStream()
+        var precedent: ByteArray? = null
+        var bruit = 300.0
+        var enParole = false
+        var silence = 0
+        var duree = 0
+        try {
+            while (actif) {
+                val n = rec.read(buf, 0, buf.size)
+                if (n <= 0) continue
+                val maintenant = System.currentTimeMillis()
+                if (parle && maintenant - debutParle > 30000) parle = false
+                if (parle || maintenant - finParle < 700) {
+                    pcm.reset()
+                    enParole = false
+                    silence = 0
+                    duree = 0
+                    precedent = null
+                    continue
+                }
+                var somme = 0.0
+                for (i in 0 until n) somme += buf[i].toDouble() * buf[i].toDouble()
+                val rms = sqrt(somme / n)
+                val seuil = maxOf(700.0, bruit * 3)
+                val octets = versOctets(buf, n)
+                if (rms > seuil) {
+                    if (!enParole) {
+                        enParole = true
+                        precedent?.let { pcm.write(it) }
+                    }
+                    silence = 0
+                } else if (enParole) {
+                    silence++
+                } else {
+                    bruit = bruit * 0.95 + rms * 0.05
+                }
+                if (enParole) {
+                    pcm.write(octets)
+                    duree++
+                    if (silence >= 12 || duree >= 150) {
+                        val donnees = pcm.toByteArray()
+                        pcm.reset()
+                        enParole = false
+                        silence = 0
+                        duree = 0
+                        if (donnees.size > 16000) {
+                            try {
+                                traiter(donnees)
+                            } catch (e: Exception) {
+                                Log.e("Astra", "erreur", e)
+                                Journal.ajouter("Erreur : " + e.message)
+                            }
+                        }
+                    }
+                }
+                precedent = octets
+            }
+        } finally {
+            try { rec.stop() } catch (e: Exception) { }
+            rec.release()
+        }
+    }
+
+    private fun cle(): String =
+        getSharedPreferences("astra", Context.MODE_PRIVATE).getString("cle", "")?.trim() ?: ""
+
+    private fun traiter(pcm: ByteArray) {
+        val texte = transcrire(pcm).trim()
+        if (texte.length < 2) return
+        val bas = texte.lowercase(Locale.FRENCH)
+        if (bas.contains("sous-titr") || bas.contains("merci d'avoir")) return
+        val enConversation = System.currentTimeMillis() - dernier < 60000
+        val appele = APPEL.containsMatchIn(bas)
+        if (!appele && !enConversation) {
+            Journal.ajouter("(ignoré) " + texte)
+            return
+        }
+        Journal.ajouter("Toi : " + texte)
+        if (bas.contains("stop")) {
+            Journal.ajouter("Arrêt")
+            actif = false
+            stopSelf()
+            return
+        }
+        val reponse = chat(texte)
+        dernier = System.currentTimeMillis()
+        Journal.ajouter("Astra : " + reponse)
+        parler(reponse)
+    }
+
+    private fun wav(pcm: ByteArray): ByteArray {
+        val o = ByteArrayOutputStream()
+        fun i32(v: Int) {
+            o.write(v and 255); o.write((v shr 8) and 255)
+            o.write((v shr 16) and 255); o.write((v shr 24) and 255)
+        }
+        fun i16(v: Int) {
+            o.write(v and 255); o.write((v shr 8) and 255)
+        }
+        o.write("RIFF".toByteArray()); i32(36 + pcm.size); o.write("WAVE".toByteArray())
+        o.write("fmt ".toByteArray()); i32(16); i16(1); i16(1); i32(RATE); i32(RATE * 2); i16(2); i16(16)
+        o.write("data".toByteArray()); i32(pcm.size); o.write(pcm)
+        return o.toByteArray()
+    }
+
+    private fun transcrire(pcm: ByteArray): String {
+        val limite = "----astra" + System.currentTimeMillis()
+        val corps = ByteArrayOutputStream()
+        fun champ(nom: String, valeur: String) {
+            corps.write(("--" + limite + "\r\nContent-Disposition: form-data; name=\"" + nom + "\"\r\n\r\n" + valeur + "\r\n").toByteArray())
+        }
+        champ("model", "whisper-large-v3")
+        champ("language", "fr")
+        champ("temperature", "0")
+        champ("response_format", "verbose_json")
+        champ("prompt", "Conversation avec Astra, assistant vocal. Astra.")
+        corps.write(("--" + limite + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n").toByteArray())
+        corps.write(wav(pcm))
+        corps.write(("\r\n--" + limite + "--\r\n").toByteArray())
+        val data = corps.toByteArray()
+
+        val c = URL("https://api.groq.com/openai/v1/audio/transcriptions").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.connectTimeout = 15000
+        c.readTimeout = 30000
+        c.setRequestProperty("Authorization", "Bearer " + cle())
+        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + limite)
+        c.setFixedLengthStreamingMode(data.size)
+        c.outputStream.use { it.write(data) }
+        val code = c.responseCode
+        if (code != 200) {
+            Journal.ajouter("Whisper : erreur " + code)
+            if (code == 401) parler("Ma clé Groq est refusée")
+            return ""
+        }
+        val rep = c.inputStream.bufferedReader().readText()
+        val segs = JSONObject(rep).optJSONArray("segments") ?: return ""
+        val sb = StringBuilder()
+        for (i in 0 until segs.length()) {
+            val s = segs.getJSONObject(i)
+            if (s.optDouble("no_speech_prob", 0.0) < 0.5 && s.optDouble("avg_logprob", 0.0) > -1.0) {
+                sb.append(s.optString("text")).append(' ')
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    private fun chat(texte: String): String {
+        historique.put(JSONObject().put("role", "user").put("content", texte))
+        val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", SYSTEME))
+        val debut = maxOf(0, historique.length() - 12)
+        for (i in debut until historique.length()) msgs.put(historique.get(i))
+        val corps = JSONObject().put("model", "openai/gpt-oss-20b").put("messages", msgs)
+
+        val c = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.connectTimeout = 15000
+        c.readTimeout = 40000
+        c.setRequestProperty("Authorization", "Bearer " + cle())
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(corps.toString().toByteArray()) }
+        val code = c.responseCode
+        if (code != 200) {
+            historique.remove(historique.length() - 1)
+            Journal.ajouter("Groq : erreur " + code)
+            return "Il y a une erreur"
+        }
+        val rep = JSONObject(c.inputStream.bufferedReader().readText())
+        val contenu = rep.getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").optString("content", "").trim()
+        historique.put(JSONObject().put("role", "assistant").put("content", contenu))
+        return contenu
+    }
+}
