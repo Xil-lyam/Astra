@@ -10,11 +10,14 @@ object Vocab {
     private var cache = ""
     private var quand = 0L
 
+    fun vider() { cache = ""; quand = 0L }
+
     fun prompt(ctx: Context): String {
         val maintenant = System.currentTimeMillis()
         if (cache.isNotEmpty() && maintenant - quand < 600000) return cache
         val mots = LinkedHashSet<String>()
         mots.addAll(listOf("Astra", "Claude", "ChatGPT", "Messenger", "SMS"))
+        try { mots.addAll(Noms.liste(ctx)) } catch (e: Exception) { }
         try {
             if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
                 val c = ctx.contentResolver.query(

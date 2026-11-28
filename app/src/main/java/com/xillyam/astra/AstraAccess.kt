@@ -117,6 +117,17 @@ class AstraAccess : AccessibilityService() {
         return m
     }
 
+    private fun ouvrirMeta(): AccessibilityNodeInfo? {
+        val b = attendre(4000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l.startsWith("demandez a meta ai") || l.startsWith("ask meta ai"))
+            }
+        } ?: return null
+        cliquer(b)
+        return attendre(5000) { parcourir(racine()) { saisie(it) } }
+    }
+
     private fun ouvrirRecherche(): AccessibilityNodeInfo? {
         val b = attendre(5000) { parcourir(racine()) { rechercheBtn(it) } } ?: return null
         cliquer(b)
@@ -144,6 +155,7 @@ class AstraAccess : AccessibilityService() {
         Thread.sleep(1500)
 
         val champ = attendre(3000) { parcourir(racine()) { saisie(it) } }
+            ?: ouvrirMeta()
             ?: ouvrirNouveau()
             ?: ouvrirRecherche()
             ?: return diag("Je ne trouve pas la recherche.")

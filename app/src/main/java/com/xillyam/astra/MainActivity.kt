@@ -212,8 +212,26 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(prefs.getString("cle", ""))
         }
+        val etiqNoms = TextView(this).apply {
+            text = "NOMS EXACTS (un par ligne)"
+            textSize = 11f
+            setTextColor(Color.parseColor("#3C7A86"))
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(24), 0, dp(6))
+        }
+        val noms = EditText(this).apply {
+            hint = "Kei Tsukishima"
+            setHintTextColor(Color.parseColor("#3C7A86"))
+            setTextColor(CYAN)
+            typeface = Typeface.MONOSPACE
+            textSize = 13f
+            gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setText(Noms.texte(this@MainActivity))
+        }
         val enreg = bouton("ENREGISTRER") {
             prefs.edit().putString("cle", cle.text.toString().trim()).apply()
+            Noms.sauver(this, noms.text.toString())
             Toast.makeText(this, "Clé enregistrée", Toast.LENGTH_SHORT).show()
             fermerPanneau()
         }
@@ -255,6 +273,8 @@ class MainActivity : Activity() {
             addView(enreg, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
             addView(note)
             addView(acces, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
+            addView(etiqNoms)
+            addView(noms, LinearLayout.LayoutParams(-1, dp(110)))
         }
         voile = View(this).apply {
             setBackgroundColor(Color.argb(160, 0, 0, 0))

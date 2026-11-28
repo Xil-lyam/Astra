@@ -16,7 +16,7 @@ object Messagerie {
     fun demarrer(ctx: Context, c: String, m: String, parSms: Boolean = false): String {
         if (c.isBlank()) return "À qui dois-je écrire ?"
         sms = parSms
-        contact = c.trim()
+        contact = if (parSms) c.trim() else Noms.exact(ctx, c.trim())
         t = System.currentTimeMillis()
         if (m.isBlank()) {
             message = ""
