@@ -167,6 +167,7 @@ class MainActivity : Activity() {
     }
 
     private fun synchroniser() {
+        synchroPhotos()
         val cs = Cartes.liste()
         val ids = cs.map { it.id }.toSet()
         for (id in vues.keys.toList()) {
@@ -191,6 +192,123 @@ class MainActivity : Activity() {
                 tt.setTextColor(col)
             }
         }
+    }
+
+    private var panPhotos: LinearLayout? = null
+    private var defilePhotos: android.widget.HorizontalScrollView? = null
+    private var revPhotos = -1
+    private var scrollPhotos = 0
+    private var photoX = 0f
+    private var photoY = 0f
+
+    private fun bordurePhoto(sel: Boolean): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(40, 0, 0, 0))
+        setStroke(if (sel) dp(3) else dp(1), if (sel) Color.parseColor("#FFB300") else Color.argb(90, 0, 229, 255))
+        cornerRadius = dp(6).toFloat()
+    }
+
+    private fun chargerPhoto(id: Long, img: android.widget.ImageView) {
+        val c = Photos.cache[id]
+        if (c != null) {
+            img.setImageBitmap(c)
+            return
+        }
+        Thread {
+            val b = Photos.miniature(this, id)
+            if (b != null) {
+                Photos.cache[id] = b
+                runOnUiThread { img.setImageBitmap(b) }
+            }
+        }.start()
+    }
+
+    private fun synchroPhotos() {
+        if (Photos.rev == revPhotos) return
+        revPhotos = Photos.rev
+        defilePhotos?.let { scrollPhotos = it.scrollX }
+        panPhotos?.let { couche.removeView(it) }
+        panPhotos = null
+        defilePhotos = null
+        val ids = Photos.liste()
+        if (ids.isEmpty()) return
+        val choisie = Photos.choisie
+
+        val pan = LinearLayout(this)
+        pan.orientation = LinearLayout.VERTICAL
+        pan.background = GradientDrawable().apply {
+            setColor(Color.argb(205, 4, 18, 24))
+            setStroke(dp(2), CYAN)
+            cornerRadius = dp(10).toFloat()
+        }
+        pan.elevation = dp(8).toFloat()
+
+        val titre = TextView(this).apply {
+            text = if (choisie != null) "PHOTO CHOISIE · dis-moi quoi en faire" else "PHOTOS · touche pour choisir"
+            textSize = 10f
+            setTextColor(if (choisie != null) Color.parseColor("#FFB300") else CYAN)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(dp(10), dp(8), dp(10), dp(6))
+        }
+        val fermer = TextView(this).apply {
+            text = "X"
+            textSize = 13f
+            setTextColor(CYAN)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { Photos.vider() }
+        }
+        val entete = LinearLayout(this)
+        entete.orientation = LinearLayout.HORIZONTAL
+        entete.gravity = Gravity.CENTER_VERTICAL
+        entete.addView(titre, LinearLayout.LayoutParams(0, -2, 1f))
+        entete.addView(fermer)
+        var ddx = 0f
+        var ddy = 0f
+        entete.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { ddx = pan.translationX - e.rawX; ddy = pan.translationY - e.rawY }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    photoX = e.rawX + ddx
+                    photoY = e.rawY + ddy
+                    pan.translationX = photoX
+                    pan.translationY = photoY
+                }
+            }
+            true
+        }
+
+        val defile = android.widget.HorizontalScrollView(this)
+        defile.isHorizontalScrollBarEnabled = false
+        val rang = LinearLayout(this)
+        rang.orientation = LinearLayout.HORIZONTAL
+        rang.setPadding(dp(8), dp(4), dp(8), dp(10))
+        for (id in ids) {
+            val cadre = FrameLayout(this)
+            cadre.setPadding(dp(3), dp(3), dp(3), dp(3))
+            cadre.background = bordurePhoto(id == choisie)
+            val img = android.widget.ImageView(this)
+            img.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            cadre.addView(img, FrameLayout.LayoutParams(dp(104), dp(104)))
+            cadre.setOnClickListener { Photos.choisir(id) }
+            val lp = LinearLayout.LayoutParams(-2, -2)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            rang.addView(cadre, lp)
+            chargerPhoto(id, img)
+        }
+        defile.addView(rang)
+        pan.addView(entete)
+        pan.addView(defile, LinearLayout.LayoutParams(-1, -2))
+
+        val lp = FrameLayout.LayoutParams(-1, -2)
+        lp.gravity = Gravity.BOTTOM
+        lp.setMargins(dp(10), 0, dp(10), dp(90))
+        couche.addView(pan, lp)
+        pan.translationX = photoX
+        pan.translationY = photoY
+        panPhotos = pan
+        defilePhotos = defile
+        val sx = if (choisie != null) scrollPhotos else 0
+        defile.post { defile.scrollTo(sx, 0) }
     }
 
     private fun ouvrirPanneau() {
@@ -377,6 +495,7 @@ class MainActivity : Activity() {
         racine.addView(colonne, FrameLayout.LayoutParams(-1, -1))
         couche = FrameLayout(this)
         racine.addView(couche, FrameLayout.LayoutParams(-1, -1))
+        Photos.ecouteur = { runOnUiThread { synchroPhotos() } }
         racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
         racine.addView(panneau, FrameLayout.LayoutParams(dp(290), -1))
         setContentView(racine)

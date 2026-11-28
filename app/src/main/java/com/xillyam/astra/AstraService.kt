@@ -320,6 +320,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         }
         if (Regex("""(ferme|enlève|enleve|efface|supprime)[- a-zéèê']{0,14}(carte|cartes|fenêtre|fenêtres|fenetre|fenetres)""").containsMatchIn(bas)) {
             Cartes.vider()
+            Photos.vider()
             dernier = System.currentTimeMillis()
             Journal.ajouter("Astra : C'est fermé.")
             parler("C'est fermé.")
