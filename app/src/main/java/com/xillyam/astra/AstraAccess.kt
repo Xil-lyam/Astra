@@ -209,6 +209,126 @@ class AstraAccess : AccessibilityService() {
         return "Message envoyé à " + contact + "."
     }
 
+    private fun tout(n: AccessibilityNodeInfo?, l: MutableList<String>) {
+        if (n == null || l.size >= 300) return
+        val t = libelle(n)
+        if (t.isNotEmpty()) l.add(t)
+        for (i in 0 until n.childCount) tout(n.getChild(i), l)
+    }
+
+    private fun whatsappPret(): AccessibilityNodeInfo? =
+        attendre(10000) {
+            val r = racine()
+            if (r != null && r.packageName?.toString()?.startsWith("com.whatsapp") == true) r else null
+        }
+
+    private fun barreRecherche(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n) || n.isEditable) return false
+        val l = norm(libelle(n))
+        return l.startsWith("rechercher") || l.startsWith("search") ||
+            l.contains("meta ai ou") || l.contains("meta ai or")
+    }
+
+    fun envoyerWhatsApp(contact: String, message: String): String {
+        val cible = norm(contact)
+        if (cible.isEmpty()) return "Je n'ai pas compris le nom."
+        if (message.isBlank()) return "Quel message dois-je envoyer ?"
+        val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
+
+        whatsappPret() ?: return diag("WhatsApp ne s'est pas ouvert.")
+        Thread.sleep(2000)
+
+        val bouton = attendre(5000) { parcourir(racine()) { barreRecherche(it) } }
+        if (bouton != null) cliquer(bouton)
+        val champ = attendre(5000) { parcourir(racine()) { saisie(it) } }
+            ?: return diag("Je ne trouve pas la recherche WhatsApp.")
+        ecrire(champ, contact)
+        Thread.sleep(2000)
+
+        val res = attendre(6000) {
+            parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
+        } ?: return diag("Je ne trouve pas " + contact + " dans WhatsApp.")
+        vue("WHATSAPP")
+        cliquer(res)
+        Thread.sleep(2500)
+
+        val zone = attendre(6000) { parcourir(racine()) { n -> saisie(n) && norm(n.text?.toString() ?: "") != cible } }
+            ?: return diag("Je ne trouve pas la zone de message WhatsApp.")
+        if (!ecrire(zone, message)) return diag("Je n'arrive pas à écrire dans WhatsApp.")
+        Thread.sleep(800)
+
+        val env = attendre(4000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l == "envoyer" || l == "send")
+            }
+        } ?: return diag("Je ne trouve pas le bouton Envoyer de WhatsApp.")
+        cliquer(env)
+        return "Message WhatsApp envoyé à " + contact + "."
+    }
+
+    private fun lireVues(): String? {
+        val l = ArrayList<String>()
+        tout(racine(), l)
+        val r1 = Regex("""(\d+) (vues|vue|views|view)\b""")
+        val r2 = Regex("""(vu par|viewed by|vues|views|vue|view) (\d+)""")
+        for (t in l) {
+            val x = norm(t)
+            r1.find(x)?.let { return it.groupValues[1] }
+            r2.find(x)?.let { return it.groupValues[2] }
+        }
+        return null
+    }
+
+    private fun attendreVues(ms: Long): String? {
+        val fin = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < fin) {
+            val v = lireVues()
+            if (v != null) return v
+            Thread.sleep(500)
+        }
+        return null
+    }
+
+    fun vuesStatut(): String {
+        whatsappPret() ?: return diag("WhatsApp ne s'est pas ouvert.")
+        Thread.sleep(2000)
+
+        val onglet = attendre(6000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l.startsWith("actus") || l.startsWith("updates") || l.startsWith("statut") || l.startsWith("status"))
+            }
+        } ?: return diag("Je ne trouve pas l'onglet des statuts.")
+        cliquer(onglet)
+        Thread.sleep(1500)
+
+        val mon = attendre(5000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l.startsWith("mon statut") || l.startsWith("my status"))
+            }
+        } ?: return diag("Je ne trouve pas Mon statut.")
+        cliquer(mon)
+        Thread.sleep(1200)
+
+        var v = attendreVues(5000)
+        if (v == null) {
+            val b = parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && n.isClickable && (l.contains("vues") || l.contains("views") || l.startsWith("vu par") || l.startsWith("viewed by"))
+            }
+            if (b != null) {
+                cliquer(b)
+                Thread.sleep(1200)
+                v = attendreVues(4000)
+            }
+        }
+        if (v == null) return diag("Je ne vois pas le nombre de vues de ton statut.")
+        Cartes.poser("WHATSAPP", "Statut vu par " + v)
+        return "Ton statut a été vu par " + v + (if (v == "1") " personne." else " personnes.")
+    }
+
     private fun textes(n: AccessibilityNodeInfo?, l: MutableList<String>) {
         if (n == null || l.size >= 200) return
         val t = (n.text?.toString() ?: "").trim()

@@ -39,6 +39,7 @@ object Agent {
         "La phrase vient d'une reconnaissance vocale et peut contenir des erreurs : " +
         "devine ce que la personne voulait dire (« cloud » veut dire Claude, « astre » veut dire Astra). " +
         "Si la phrase contient plusieurs ordres, appelle plusieurs outils d'un coup, 3 au maximum. " +
+        "Si la personne parle de WhatsApp pour un message, appelle envoyer_whatsapp. Pour les vues de son statut WhatsApp, appelle vues_statut_whatsapp. " +
         "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
         "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
@@ -80,6 +81,10 @@ object Agent {
             JSONObject().put("requete", p("string", "La question à poser")), listOf("requete")))
         .put(outil("demander_claude", "Écrit la demande dans l'appli Claude et prévient quand c'est fini, sans lire la réponse. Seulement si la personne cite Claude.",
             JSONObject().put("requete", p("string", "La demande à écrire dans Claude")), listOf("requete")))
+        .put(outil("envoyer_whatsapp", "Écrit un message à un contact dans WhatsApp. Seulement si la personne cite WhatsApp. Si le texte n'est pas donné, laisse message vide.",
+            JSONObject().put("contact", p("string", "Nom du contact")).put("message", p("string", "Texte à envoyer, vide si non donné")),
+            listOf("contact")))
+        .put(outil("vues_statut_whatsapp", "Va dans WhatsApp lire combien de personnes ont vu le statut de la personne.", JSONObject(), emptyList()))
         .put(outil("etat_claude", "Va voir dans l'appli Claude si sa tâche est finie. Seulement si la personne demande où en est Claude.", JSONObject(), emptyList()))
 
     private fun duree(s: Int): String =
@@ -142,6 +147,8 @@ object Agent {
             "demander_chatgpt" -> return ChatGpt.demarrer(ctx, a.optString("requete"))
             "demander_claude" -> return ClaudeAppli.demarrer(ctx, a.optString("requete"))
             "etat_claude" -> return ClaudeAppli.etat(ctx)
+            "envoyer_whatsapp" -> return WhatsApp.envoyer(ctx, a.optString("contact"), a.optString("message"))
+            "vues_statut_whatsapp" -> return WhatsApp.statut(ctx)
             "recherche_web" -> {
                 val q = a.optString("requete")
                 if (q.isBlank()) return "Que dois-je chercher ?"
