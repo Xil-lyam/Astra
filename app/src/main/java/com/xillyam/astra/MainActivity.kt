@@ -33,7 +33,7 @@ import kotlin.math.sin
 class GearView(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.parseColor("#00E5FF")
+        color = Color.parseColor("#38BDFF")
         strokeCap = Paint.Cap.ROUND
     }
 
@@ -60,6 +60,8 @@ class MainActivity : Activity() {
     private lateinit var defil: ScrollView
     private lateinit var reacteur: ReactorView
     private lateinit var hud: HudView
+    private lateinit var globe: GlobeView
+    private var globeGrand = false
     private lateinit var taches: TachesView
     private lateinit var panneau: LinearLayout
     private lateinit var voile: View
@@ -68,7 +70,7 @@ class MainActivity : Activity() {
     private var panneauOuvert = false
     private lateinit var couche: FrameLayout
     private val vues = HashMap<Int, LinearLayout>()
-    private val CYAN = Color.parseColor("#00E5FF")
+    private val CYAN = Color.parseColor("#38BDFF")
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -77,9 +79,9 @@ class MainActivity : Activity() {
         setTextColor(CYAN)
         background = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#102F3B"), Color.parseColor("#07151F"))
+            intArrayOf(Color.parseColor("#16365A"), Color.parseColor("#07142A"))
         ).apply {
-            setStroke(dp(1), Color.parseColor("#477F91"))
+            setStroke(dp(1), Color.parseColor("#7FB4E6"))
             cornerRadius = dp(18).toFloat()
         }
         elevation = dp(7).toFloat()
@@ -165,7 +167,7 @@ class MainActivity : Activity() {
             true
         }
         val texte = EditText(this).apply {
-            setTextColor(Color.parseColor("#C9F8FF"))
+            setTextColor(Color.parseColor("#D6ECFF"))
             typeface = Typeface.MONOSPACE
             textSize = 11f
             background = null
@@ -507,9 +509,9 @@ class MainActivity : Activity() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    Color.parseColor("#02070D"),
-                    Color.parseColor("#071722"),
-                    Color.parseColor("#020910")
+                    Color.parseColor("#020611"),
+                    Color.parseColor("#06152B"),
+                    Color.parseColor("#020712")
                 )
             )
         }
@@ -521,11 +523,17 @@ class MainActivity : Activity() {
         val titre = TextView(this).apply {
             text = "A S T R A"
             textSize = 28f
-            setTextColor(Color.parseColor("#75F4FF"))
+            setTextColor(Color.parseColor("#BFE3FF"))
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             letterSpacing = 0.28f
             gravity = Gravity.CENTER
-            setShadowLayer(dp(12).toFloat(), 0f, 0f, Color.parseColor("#00BFEA"))
+            setShadowLayer(dp(12).toFloat(), 0f, 0f, Color.parseColor("#1E90FF"))
+        }
+        titre.post {
+            titre.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, titre.height.toFloat(),
+                intArrayOf(Color.parseColor("#FFFFFF"), Color.parseColor("#9FB4CC"), Color.parseColor("#F2F7FF")),
+                floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            titre.invalidate()
         }
         val rouage = GearView(this).apply { setOnClickListener { ouvrirPanneau() } }
         val barre = FrameLayout(this)
@@ -537,9 +545,24 @@ class MainActivity : Activity() {
         val cadre = FrameLayout(this)
         cadre.addView(reacteur, FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER))
         cadre.addView(hud, FrameLayout.LayoutParams(-1, -1))
+        globe = GlobeView(this)
+        cadre.addView(globe, FrameLayout.LayoutParams(dp(130), dp(130), Gravity.END or Gravity.CENTER_VERTICAL))
+        globe.surTap = {
+            globeGrand = !globeGrand
+            if (globeGrand) {
+                val dx = cadre.width / 2f - (globe.x + globe.width / 2f)
+                val dy = cadre.height / 2f - (globe.y + globe.height / 2f)
+                globe.animate().scaleX(2.4f).scaleY(2.4f)
+                    .translationX(globe.translationX + dx).translationY(globe.translationY + dy)
+                    .setDuration(280).start()
+            } else {
+                globe.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+                    .setDuration(240).start()
+            }
+        }
 
         etat = TextView(this).apply {
-            setTextColor(Color.parseColor("#79EAF7"))
+            setTextColor(Color.parseColor("#9ED8FF"))
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             textSize = 12f
             letterSpacing = 0.08f
@@ -568,7 +591,7 @@ class MainActivity : Activity() {
         }
 
         journal = TextView(this).apply {
-            setTextColor(Color.parseColor("#A4F5FF"))
+            setTextColor(Color.parseColor("#BFE3FF"))
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             textSize = 13f
             setLineSpacing(dp(3).toFloat(), 1.04f)
@@ -577,7 +600,7 @@ class MainActivity : Activity() {
         defil = ScrollView(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.argb(225, 3, 13, 21))
-                setStroke(dp(1), Color.parseColor("#286477"))
+                setStroke(dp(1), Color.parseColor("#2A6FB0"))
                 cornerRadius = dp(16).toFloat()
             }
             clipToPadding = false
@@ -597,7 +620,7 @@ class MainActivity : Activity() {
 
         cle = EditText(this).apply {
             hint = "Clé Groq"
-            setHintTextColor(Color.parseColor("#3C7A86"))
+            setHintTextColor(Color.parseColor("#5E86A8"))
             setTextColor(CYAN)
             typeface = Typeface.MONOSPACE
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -605,7 +628,7 @@ class MainActivity : Activity() {
         }
         fun champCle(indice: String, nom: String) = EditText(this).apply {
             hint = indice
-            setHintTextColor(Color.parseColor("#3C7A86"))
+            setHintTextColor(Color.parseColor("#5E86A8"))
             setTextColor(CYAN)
             typeface = Typeface.MONOSPACE
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -616,13 +639,13 @@ class MainActivity : Activity() {
         val etiqNoms = TextView(this).apply {
             text = "NOMS EXACTS (un par ligne)"
             textSize = 11f
-            setTextColor(Color.parseColor("#3C7A86"))
+            setTextColor(Color.parseColor("#5E86A8"))
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(24), 0, dp(6))
         }
         val noms = EditText(this).apply {
             hint = "Kei Tsukishima"
-            setHintTextColor(Color.parseColor("#3C7A86"))
+            setHintTextColor(Color.parseColor("#5E86A8"))
             setTextColor(CYAN)
             typeface = Typeface.MONOSPACE
             textSize = 13f
@@ -648,14 +671,14 @@ class MainActivity : Activity() {
         val etiquette = TextView(this).apply {
             text = "CLÉS API"
             textSize = 11f
-            setTextColor(Color.parseColor("#3C7A86"))
+            setTextColor(Color.parseColor("#5E86A8"))
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(24), 0, 0)
         }
         val note = TextView(this).apply {
             text = "La clé reste sur ce téléphone."
             textSize = 11f
-            setTextColor(Color.parseColor("#3C7A86"))
+            setTextColor(Color.parseColor("#5E86A8"))
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(16), 0, 0)
         }
@@ -666,9 +689,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#06131E"), Color.parseColor("#0A202B"))
+                intArrayOf(Color.parseColor("#061428"), Color.parseColor("#0A2140"))
             ).apply {
-                setStroke(dp(1), Color.parseColor("#39849A"))
+                setStroke(dp(1), Color.parseColor("#4C8FCF"))
             }
             elevation = dp(18).toFloat()
             setPadding(dp(20), dp(60), dp(20), dp(20))
@@ -692,6 +715,7 @@ class MainActivity : Activity() {
             setOnClickListener { fermerPanneau() }
         }
 
+        racine.addView(CadreView(this), FrameLayout.LayoutParams(-1, -1))
         racine.addView(colonne, FrameLayout.LayoutParams(-1, -1))
         couche = FrameLayout(this)
         racine.addView(couche, FrameLayout.LayoutParams(-1, -1))

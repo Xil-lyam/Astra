@@ -45,7 +45,7 @@ class ReactorView(c: Context) : View(c) {
         val cy = h / 2f
         val r = min(w, h) / 2f * 0.95f
         radar = SweepGradient(cx, cy,
-            intArrayOf(0x0000E5FF, 0x0000E5FF, 0x9955EFFF.toInt()), floatArrayOf(0f, 0.7f, 1f))
+            intArrayOf(0x0038BDFF, 0x0038BDFF, 0x9955EFFF.toInt()), floatArrayOf(0f, 0.7f, 1f))
         halo = RadialGradient(cx, cy, r,
             intArrayOf(0xCC55EFFF.toInt(), 0x0055EFFF), null, Shader.TileMode.CLAMP)
         noyau = RadialGradient(cx, cy, r * 0.29f,
@@ -106,7 +106,7 @@ class ReactorView(c: Context) : View(c) {
         val cx = width / 2f
         val cy = height / 2f
         val r = min(width, height) / 2f * 0.95f
-        val col = if (actif) 0xFF55EFFF.toInt() else 0xFF31515D.toInt()
+        val col = if (actif) 0xFF4DB8FF.toInt() else 0xFF31515D.toInt()
         val bleu = if (actif) 0xFF2E7BFF.toInt() else 0xFF22404A.toInt()
         val voix = 0.55f + 0.45f * abs(sin(t * 9f) * sin(t * 4.3f + 1f))
         val pouls = if (actif) 0.5f + 0.5f * sin(t * (2.2f + 6f * niv)) else 0.15f
