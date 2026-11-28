@@ -32,6 +32,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         const val SYSTEME = "Tu t'appelles Astra, assistant vocal en français sur un téléphone Android. " +
             "Réponds en 1 ou 2 phrases courtes, sans markdown ni emoji."
         val APPEL = Regex("\\b(astr|ostra|hastra|aster|estra|asra|ahstra|hastr)\\w*")
+        val ARRET = Regex("stop|[ée]teins?[- ]?toi|[ée]teint[- ]?toi|[ée]treinte?[- ]?toi|[ée]tends[- ]?toi")
     }
 
     @Volatile private var actif = false
@@ -259,7 +260,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         if (texte.length < 2) return
         val bas = texte.lowercase(Locale.FRENCH)
         if (bas.contains("sous-titr") || bas.contains("merci d'avoir")) return
-        if (Messagerie.etape != 0 && !bas.contains("stop")) {
+        if (Messagerie.etape != 0 && !ARRET.containsMatchIn(bas)) {
             if (System.currentTimeMillis() - Messagerie.t > 60000) {
                 Messagerie.annuler()
             } else {
@@ -280,7 +281,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                 Journal.ajouter("(pause) " + texte)
                 return
             }
-            if (bas.contains("stop")) {
+            if (ARRET.containsMatchIn(bas)) {
                 pause = false
             } else if (veutPause) {
                 return
@@ -327,7 +328,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             parler("C'est fermé.")
             return
         }
-        if (bas.contains("stop")) {
+        if (ARRET.containsMatchIn(bas)) {
             Journal.ajouter("Arrêt")
             actif = false
             stopSelf()
