@@ -85,6 +85,7 @@ object Agent {
         "Si la personne corrige ta dernière action (« non », « pas ça », « je voulais dire », « pas lui »), ne répète pas l'ancienne action : refais-la avec la correction en appelant le bon outil. Si l'action d'origine était un message envoyé ou un appel déjà parti, dis-le et demande confirmation avant de la refaire. Si elle dit juste non sans précision, demande ce qu'elle voulait. Les crochets [actions : …] de l'historique sont des notes internes : ne les écris jamais dans tes réponses. " +
         "Mémoire sur la personne : " + Memoire.texte(ctx) + ". Utilise les surnoms pour retrouver le bon contact : dans les outils, mets toujours le nom exact du contact, jamais le surnom. " +
         "Si la personne demande de retenir quelque chose (« retiens que maman c'est... », « souviens-toi que... »), appelle retenir : surnom et contact pour un surnom de contact, fait pour une autre information courte. Si elle demande d'oublier, appelle oublier avec le surnom ou le mot concerné ; pour tout oublier (sujet tout), demande d'abord confirmation. N'enregistre jamais un mot de passe, un code, un numéro de carte ou une information de santé. Si elle corrige un nom que tu avais mal compris, propose une seule fois de retenir la correction. " +
+        "Si la personne demande d'envoyer un message sans dire par quelle appli (ni SMS ou texto, ni WhatsApp, ni Messenger), n'appelle aucun outil : demande seulement « WhatsApp, SMS, Messenger ou autre ? ». Garde en tête le contact et le texte déjà donnés ; quand elle répond, appelle l'outil de l'appli choisie avec eux, sans reposer de question. Si la mémoire indique l'appli habituelle pour ce contact ou en général, utilise-la sans demander. Si elle répond une autre appli, dis que tu sais envoyer seulement par WhatsApp, SMS ou Messenger et propose d'ouvrir l'appli qu'elle veut. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -113,10 +114,10 @@ object Agent {
             JSONObject().put("pourcent", p("integer", "De 0 à 100")), listOf("pourcent")))
         .put(outil("recherche_web", "Ouvre une recherche Google dans le navigateur.",
             JSONObject().put("requete", p("string", "Texte à chercher")), listOf("requete")))
-        .put(outil("envoyer_message", "Écrit un message à un contact dans Messenger (jamais pour un SMS ou un texto). Si la personne n'a pas dit le texte du message, laisse message vide. N'appelle pas ouvrir_appli en plus.",
+        .put(outil("envoyer_message", "Écrit un message à un contact dans Messenger. Seulement si la personne a dit Messenger ou Facebook (jamais pour un SMS ou un texto, jamais si l'appli n'est pas précisée). Si la personne n'a pas dit le texte du message, laisse message vide. N'appelle pas ouvrir_appli en plus.",
             JSONObject().put("contact", p("string", "Nom du contact")).put("message", p("string", "Texte à envoyer, vide si non donné")),
             listOf("contact")))
-        .put(outil("envoyer_sms", "Envoie un SMS (texto, message texte) à un contact. Si la personne n'a pas dit le texte, laisse message vide. N'appelle pas ouvrir_appli en plus.",
+        .put(outil("envoyer_sms", "Envoie un SMS (texto, message texte) à un contact. Seulement si la personne a dit SMS ou texto. Si la personne n'a pas dit le texte, laisse message vide. N'appelle pas ouvrir_appli en plus.",
             JSONObject().put("contact", p("string", "Nom du contact ou numéro")).put("message", p("string", "Texte du SMS, vide si non donné")),
             listOf("contact")))
         .put(outil("demander_chatgpt", "Pose une question à ChatGPT (savoir, explication, information) et lit sa réponse. Jamais pour un ordre comme ouvrir, allumer, écrire un message.",
