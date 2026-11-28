@@ -82,6 +82,7 @@ object Agent {
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
         "Contacts du téléphone : " + listeContacts(ctx) + ". " +
         "Si un nom entendu ressemble à un contact de la liste, utilise le nom exact du contact. Si deux contacts ou plus peuvent correspondre, ou si la demande est trop floue pour agir sans risque (message, appel), ne fais rien et pose une seule question courte pour savoir lequel. " +
+        "Si la personne corrige ta dernière action (« non », « pas ça », « je voulais dire », « pas lui »), ne répète pas l'ancienne action : refais-la avec la correction en appelant le bon outil. Si l'action d'origine était un message envoyé ou un appel déjà parti, dis-le et demande confirmation avant de la refaire. Si elle dit juste non sans précision, demande ce qu'elle voulait. Les crochets [actions : …] de l'historique sont des notes internes : ne les écris jamais dans tes réponses. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -150,6 +151,46 @@ object Agent {
             emptyList()))
         .put(outil("eteindre_astra", "Éteint complètement Astra. Seulement si la personne demande clairement qu'Astra s'éteigne ou s'arrête de fonctionner. Jamais pour une simple demande de se taire.", JSONObject(), emptyList()))
         .put(outil("mettre_en_pause", "Met Astra en pause : elle n'écoute plus jusqu'à ce que la personne dise Astra. Pour pause, veille, ne plus écouter un moment.", JSONObject(), emptyList()))
+
+    private fun ressembleEchec(s: String): Boolean {
+        val t = s.lowercase(Locale.FRENCH)
+        return listOf(
+            "pas pu", "introuvable", "impossible", "échec", "echec", "erreur", "n'arrive pas",
+            "ne sais pas faire", "pas trouvé", "pas compris le nom", "pas activée"
+        ).any { t.contains(it) }
+    }
+
+    // Une seule question a Groq, sans outils : explique l'echec et propose une solution.
+    private fun suiteEchec(cle: String, demande: String, echecs: String): String {
+        try {
+            val msgs = JSONArray()
+            msgs.put(JSONObject().put("role", "system").put("content",
+                "Tu es Astra, assistant vocal en français sur un téléphone Android. Une action demandée par la personne a échoué. " +
+                "Dis en une ou deux phrases courtes, sans markdown ni emoji, ce qui n'a pas marché, sans inventer de cause, " +
+                "puis propose UNE solution simple (autre orthographe du nom, réessayer, faire autrement). Termine par une question courte."))
+            msgs.put(JSONObject().put("role", "user").put("content", "Demande : " + demande + ". Résultat de l'échec : " + echecs))
+            val corps = JSONObject().put("model", MODELE).put("messages", msgs)
+                .put("temperature", 0.3).put("reasoning_effort", "low")
+            val c = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.connectTimeout = 10000
+            c.readTimeout = 20000
+            c.doOutput = true
+            c.setRequestProperty("Authorization", "Bearer " + cle)
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(corps.toString().toByteArray(Charsets.UTF_8)) }
+            val code = c.responseCode
+            val flux = if (code in 200..299) c.inputStream else c.errorStream
+            val rep = flux?.bufferedReader()?.use { it.readText() } ?: ""
+            c.disconnect()
+            if (code != 200) return echecs
+            val m = JSONObject(rep).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+            val t = if (m.isNull("content")) "" else m.getString("content").trim()
+            return if (t.isBlank()) echecs else t
+        } catch (e: Exception) {
+            return echecs
+        }
+    }
 
     private fun duree(s: Int): String =
         if (s < 60) "$s secondes"
@@ -302,6 +343,9 @@ object Agent {
             return "Je n'ai pas compris, peux-tu répéter ?"
         }
 
+        val resume = ArrayList<String>()
+        val echecs = ArrayList<String>()
+        val bons = ArrayList<String>()
         val reponse: String
         try {
             val m = JSONObject(rep).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
@@ -328,6 +372,8 @@ object Agent {
                     val s = try { faire(ctx, nom, args) } catch (e: Exception) { "Je n'ai pas pu faire " + nom + "." }
                     Journal.ajouter("[" + nom + "] " + s)
                     sorties.add(s)
+                    if (nom != "demander_chatgpt" && nom != "demander_claude" && nom != "lire_messages" && s.length <= 140 && ressembleEchec(s)) echecs.add(nom + " : " + s) else bons.add(s)
+                    resume.add(nom + args.toString().take(150))
                     Etat.finir(k, s)
                     if (k < n - 1) Thread.sleep(1200)
                 }
@@ -341,9 +387,10 @@ object Agent {
             return "Je n'ai pas compris, peux-tu répéter ?"
         }
 
-        val final = if (reponse.isBlank()) "Je n'ai pas compris." else reponse
+        val corrige = if (echecs.isNotEmpty()) (bons.joinToString(" ") + " " + suiteEchec(cle, texte, echecs.joinToString(" | "))).trim() else reponse
+        val final = if (corrige.isBlank()) "Je n'ai pas compris." else corrige
         hist.add(Pair("user", texte))
-        hist.add(Pair("assistant", if (LireMessages.lu) "Messages lus à voix haute." else final))
+        hist.add(Pair("assistant", (if (LireMessages.lu) "Messages lus à voix haute." else final) + (if (resume.isEmpty()) "" else " [actions : " + resume.joinToString(" ; ") + "]")))
         LireMessages.lu = false
         while (hist.size > 12) hist.removeAt(0)
         return final
