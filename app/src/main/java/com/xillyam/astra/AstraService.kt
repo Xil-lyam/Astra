@@ -28,6 +28,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
 
     companion object {
         const val RATE = 16000
+        @Volatile var voix: ((String) -> Unit)? = null
         const val SYSTEME = "Tu t'appelles Astra, assistant vocal en français sur un téléphone Android. " +
             "Réponds en 1 ou 2 phrases courtes, sans markdown ni emoji."
         val APPEL = Regex("\\b(astr|ostra|hastra|aster)\\w*")
@@ -76,6 +77,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         Etat.parle = false
         Etat.reflechit = false
+        voix = null
         actif = false
         Journal.actif = false
         tts?.shutdown()
@@ -96,6 +98,11 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             override fun onError(utteranceId: String?) { finirParole() }
         })
         ttsPret = true
+        voix = { t ->
+            dernier = System.currentTimeMillis()
+            Journal.ajouter("Astra : " + t)
+            parler(t)
+        }
         parler("Astra prête")
     }
 

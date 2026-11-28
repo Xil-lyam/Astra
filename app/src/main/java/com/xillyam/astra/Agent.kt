@@ -39,7 +39,8 @@ object Agent {
         "La phrase vient d'une reconnaissance vocale et peut contenir des erreurs : " +
         "devine ce que la personne voulait dire (« cloud » veut dire Claude, « astre » veut dire Astra). " +
         "Si la phrase contient plusieurs ordres, appelle plusieurs outils d'un coup, 3 au maximum. " +
-        "Si c'est une question ou une conversation, réponds en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
+        "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
+        "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -74,6 +75,8 @@ object Agent {
         .put(outil("envoyer_sms", "Envoie un SMS (texto, message texte) à un contact. Si la personne n'a pas dit le texte, laisse message vide. N'appelle pas ouvrir_appli en plus.",
             JSONObject().put("contact", p("string", "Nom du contact ou numéro")).put("message", p("string", "Texte du SMS, vide si non donné")),
             listOf("contact")))
+        .put(outil("demander_chatgpt", "Pose une question à ChatGPT (savoir, explication, information) et lit sa réponse. Jamais pour un ordre comme ouvrir, allumer, écrire un message.",
+            JSONObject().put("requete", p("string", "La question à poser")), listOf("requete")))
 
     private fun duree(s: Int): String =
         if (s < 60) "$s secondes"
@@ -132,6 +135,7 @@ object Agent {
             }
             "envoyer_message" -> return Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"))
             "envoyer_sms" -> return Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"), true)
+            "demander_chatgpt" -> return ChatGpt.demarrer(ctx, a.optString("requete"))
             "recherche_web" -> {
                 val q = a.optString("requete")
                 if (q.isBlank()) return "Que dois-je chercher ?"

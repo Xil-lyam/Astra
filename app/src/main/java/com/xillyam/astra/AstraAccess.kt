@@ -132,4 +132,64 @@ class AstraAccess : AccessibilityService() {
         cliquer(env)
         return "Message envoyé à " + contact + "."
     }
+
+    private fun textes(n: AccessibilityNodeInfo?, l: MutableList<String>) {
+        if (n == null || l.size >= 200) return
+        val t = (n.text?.toString() ?: "").trim()
+        if (t.isNotEmpty() && !saisie(n)) l.add(t)
+        for (i in 0 until n.childCount) textes(n.getChild(i), l)
+    }
+
+    private fun enGeneration(): Boolean =
+        parcourir(racine()) { n ->
+            val l = norm(libelle(n))
+            !saisie(n) && (l.startsWith("stop") || l.startsWith("arreter"))
+        } != null
+
+    private fun bruitUI(t: String): Boolean {
+        val l = norm(t)
+        return l.length < 12 || l.contains("peut faire des erreurs") ||
+            l.contains("can make mistakes") || l.contains("verifiez les informations")
+    }
+
+    fun interroger(question: String): String {
+        attendre(10000) { racine() } ?: throw IllegalStateException(diag("ChatGPT ne s'est pas ouvert."))
+        Thread.sleep(3000)
+        val champ = attendre(8000) { parcourir(racine()) { saisie(it) } }
+            ?: throw IllegalStateException(diag("Je ne trouve pas la zone de texte de ChatGPT."))
+        ecrire(champ, question)
+        Thread.sleep(1000)
+        val avant = ArrayList<String>()
+        textes(racine(), avant)
+        val env = attendre(5000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l == "envoyer" || l == "send" || l.startsWith("envoyer le message") || l.startsWith("send message"))
+            }
+        } ?: throw IllegalStateException(diag("Je ne trouve pas le bouton Envoyer de ChatGPT."))
+        cliquer(env)
+
+        val qn = norm(question)
+        val debut = System.currentTimeMillis()
+        var reponse = ""
+        var stable = 0
+        while (System.currentTimeMillis() - debut < 50000) {
+            Thread.sleep(1000)
+            val l = ArrayList<String>()
+            textes(racine(), l)
+            val txt = l.filter { it !in avant }
+                .filter { val x = norm(it); x.isNotEmpty() && !qn.contains(x) && !x.contains(qn) }
+                .filter { !bruitUI(it) }
+                .joinToString(" ")
+            if (txt.isNotEmpty() && txt == reponse && !enGeneration()) {
+                stable++
+                if (stable >= 2) return txt
+            } else {
+                stable = 0
+                reponse = txt
+            }
+        }
+        if (reponse.isNotEmpty()) return reponse
+        throw IllegalStateException(diag("ChatGPT n'a pas répondu."))
+    }
 }
