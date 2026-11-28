@@ -260,7 +260,9 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         val texte = transcrire(pcm).trim()
         if (texte.length < 2) return
         val bas = texte.lowercase(Locale.FRENCH)
-        if (bas.contains("sous-titr") || bas.contains("merci d'avoir")) return
+        if (bas.contains("sous-titr") || bas.contains("merci d'avoir") || bas.contains("amara.org") ||
+            (bas.contains("abonn") && (bas.contains("chaîne") || bas.contains("chaine"))) ||
+            bas.contains("pour ne manquer aucune")) return
         if (Messagerie.etape != 0 && !ARRET.containsMatchIn(bas)) {
             if (System.currentTimeMillis() - Messagerie.t > 60000) {
                 Messagerie.annuler()
