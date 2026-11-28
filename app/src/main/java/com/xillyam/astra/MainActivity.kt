@@ -237,6 +237,9 @@ class MainActivity : Activity() {
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(16), 0, 0)
         }
+        val acces = bouton("ACTIVER L'ACCESSIBILITÉ") {
+            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
         panneau = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -251,6 +254,7 @@ class MainActivity : Activity() {
             addView(cle)
             addView(enreg, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
             addView(note)
+            addView(acces, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
         }
         voile = View(this).apply {
             setBackgroundColor(Color.argb(160, 0, 0, 0))

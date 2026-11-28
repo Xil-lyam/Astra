@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="astra_access_desc">Permet a Astra de rediger et envoyer un message dans Messenger quand tu le demandes. Elle ne lit aucune autre application.</string>
+</resources>

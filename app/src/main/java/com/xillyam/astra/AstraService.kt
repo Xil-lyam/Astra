@@ -209,6 +209,21 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         if (texte.length < 2) return
         val bas = texte.lowercase(Locale.FRENCH)
         if (bas.contains("sous-titr") || bas.contains("merci d'avoir")) return
+        if (Messagerie.etape != 0 && !bas.contains("stop")) {
+            if (System.currentTimeMillis() - Messagerie.t > 60000) {
+                Messagerie.annuler()
+            } else {
+                Journal.ajouter("Toi : " + texte)
+                val m = Messagerie.suite(this, texte) { r ->
+                    Journal.ajouter("Astra : " + r)
+                    parler(r)
+                }
+                dernier = System.currentTimeMillis()
+                Journal.ajouter("Astra : " + m)
+                parler(m)
+                return
+            }
+        }
         val veutPause = Regex("\\b(pause|pauses|veille)\\b").containsMatchIn(bas)
         if (pause) {
             if (!APPEL.containsMatchIn(bas)) {

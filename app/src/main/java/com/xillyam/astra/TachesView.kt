@@ -26,7 +26,7 @@ class TachesView(c: Context) : View(c) {
     private val noms = mapOf(
         "ouvrir_appli" to "APPLI", "lampe" to "LAMPE", "minuteur" to "MINUTEUR",
         "alarme" to "ALARME", "heure_date" to "HEURE", "batterie" to "BATTERIE",
-        "volume" to "VOLUME", "recherche_web" to "RECHERCHE"
+        "volume" to "VOLUME", "recherche_web" to "RECHERCHE", "envoyer_message" to "MESSAGE"
     )
 
     private fun coins(cv: Canvas, x: Float, y: Float, w: Float, h: Float, col: Int, k: Float) {
