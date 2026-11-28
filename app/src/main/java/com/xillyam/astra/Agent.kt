@@ -40,6 +40,7 @@ object Agent {
         "devine ce que la personne voulait dire (« cloud » veut dire Claude, « astre » veut dire Astra). " +
         "Si la phrase contient plusieurs ordres, appelle plusieurs outils d'un coup, 3 au maximum. " +
         "Si la personne parle de WhatsApp pour un message, appelle envoyer_whatsapp. Pour les vues de son statut WhatsApp, appelle vues_statut_whatsapp. " +
+        "Pour appeler quelqu'un (nom de contact, ou numéro dit à voix haute que tu écris en chiffres), appelle appeler. Quand la personne répond oui, ok ou vas-y juste après une demande d'appel, appelle confirmer_appel ; si elle dit non ou annule, appelle annuler_appel. " +
         "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
         "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
@@ -85,6 +86,11 @@ object Agent {
             JSONObject().put("contact", p("string", "Nom du contact")).put("message", p("string", "Texte à envoyer, vide si non donné")),
             listOf("contact")))
         .put(outil("vues_statut_whatsapp", "Va dans WhatsApp lire combien de personnes ont vu le statut de la personne.", JSONObject(), emptyList()))
+        .put(outil("appeler", "Prépare un appel téléphonique vers un contact ou un numéro. Donne contact OU numero, pas les deux. Le numéro doit être en chiffres. N'appelle pas ouvrir_appli en plus.",
+            JSONObject().put("contact", p("string", "Nom du contact, vide si un numéro est donné")).put("numero", p("string", "Numéro en chiffres, vide si un contact est donné")),
+            emptyList()))
+        .put(outil("confirmer_appel", "Lance l'appel en attente. Seulement si la personne vient de confirmer un appel (oui, ok, vas-y).", JSONObject(), emptyList()))
+        .put(outil("annuler_appel", "Annule l'appel en attente.", JSONObject(), emptyList()))
         .put(outil("etat_claude", "Va voir dans l'appli Claude si sa tâche est finie. Seulement si la personne demande où en est Claude.", JSONObject(), emptyList()))
 
     private fun duree(s: Int): String =
@@ -147,6 +153,9 @@ object Agent {
             "demander_chatgpt" -> return ChatGpt.demarrer(ctx, a.optString("requete"))
             "demander_claude" -> return ClaudeAppli.demarrer(ctx, a.optString("requete"))
             "etat_claude" -> return ClaudeAppli.etat(ctx)
+            "appeler" -> return Appel.demarrer(ctx, a.optString("contact"), a.optString("numero"))
+            "confirmer_appel" -> return Appel.confirmer(ctx)
+            "annuler_appel" -> return Appel.annuler()
             "envoyer_whatsapp" -> return WhatsApp.envoyer(ctx, a.optString("contact"), a.optString("message"))
             "vues_statut_whatsapp" -> return WhatsApp.statut(ctx)
             "recherche_web" -> {
