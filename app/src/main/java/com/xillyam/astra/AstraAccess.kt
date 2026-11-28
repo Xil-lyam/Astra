@@ -230,4 +230,29 @@ class AstraAccess : AccessibilityService() {
             }
         }
     }
+
+    fun envoyerClaude(question: String) {
+        attendre(10000) { racine() } ?: throw IllegalStateException(diag("Claude ne s'est pas ouvert."))
+        Thread.sleep(3000)
+        val champ = attendre(8000) { parcourir(racine()) { saisie(it) } }
+            ?: throw IllegalStateException(diag("Je ne trouve pas la zone de texte de Claude."))
+        ecrire(champ, question)
+        Thread.sleep(1000)
+        val env = attendre(5000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l == "envoyer" || l == "send" || l.startsWith("envoyer le message") || l.startsWith("send message"))
+            }
+        } ?: throw IllegalStateException(diag("Je ne trouve pas le bouton Envoyer de Claude."))
+        cliquer(env)
+        Thread.sleep(2000)
+    }
+
+    fun claudeTermine(): Boolean? {
+        attendre(8000) { racine() } ?: return null
+        Thread.sleep(2500)
+        val r = racine() ?: return null
+        if (r.packageName?.toString() != "com.anthropic.claude") return null
+        return !enGeneration()
+    }
 }

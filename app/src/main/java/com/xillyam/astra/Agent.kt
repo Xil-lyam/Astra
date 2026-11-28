@@ -80,6 +80,7 @@ object Agent {
             JSONObject().put("requete", p("string", "La question à poser")), listOf("requete")))
         .put(outil("demander_claude", "Écrit la demande dans l'appli Claude et prévient quand c'est fini, sans lire la réponse. Seulement si la personne cite Claude.",
             JSONObject().put("requete", p("string", "La demande à écrire dans Claude")), listOf("requete")))
+        .put(outil("etat_claude", "Va voir dans l'appli Claude si sa tâche est finie. Seulement si la personne demande où en est Claude.", JSONObject(), emptyList()))
 
     private fun duree(s: Int): String =
         if (s < 60) "$s secondes"
@@ -140,6 +141,7 @@ object Agent {
             "envoyer_sms" -> return Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"), true)
             "demander_chatgpt" -> return ChatGpt.demarrer(ctx, a.optString("requete"))
             "demander_claude" -> return ClaudeAppli.demarrer(ctx, a.optString("requete"))
+            "etat_claude" -> return ClaudeAppli.etat(ctx)
             "recherche_web" -> {
                 val q = a.optString("requete")
                 if (q.isBlank()) return "Que dois-je chercher ?"

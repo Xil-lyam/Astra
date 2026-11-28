@@ -52,6 +52,15 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/astra_access" />
         </service>
+        <service
+            android:name=".AstraNotif"
+            android:exported="false"
+            android:label="Astra"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

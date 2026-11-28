@@ -5,10 +5,19 @@ import android.content.Intent
 
 object ClaudeAppli {
     private const val PAQUET = "com.anthropic.claude"
+    @Volatile var enCours = false
+    @Volatile var debutTache = 0L
+
+    private fun versAstra(ctx: Context) {
+        val b = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
+        b.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        ctx.startActivity(b)
+    }
 
     fun demarrer(ctx: Context, demande: String): String {
         if (demande.isBlank()) return "Que dois-je écrire dans Claude ?"
         if (ChatGpt.occupe) return "Je suis déjà en train d'écrire dans une appli."
+        if (enCours) return "Claude travaille déjà sur une tâche."
         val acc = AstraAccess.instance
             ?: return "Il faut activer l'accessibilité d'Astra dans les paramètres."
         val i = ctx.packageManager.getLaunchIntentForPackage(PAQUET)
@@ -18,30 +27,51 @@ object ClaudeAppli {
         ChatGpt.occupe = true
         val q = demande.trim()
         Thread {
-            var rep = "C'est fini. Va voir Claude."
-            var erreur = false
+            var rep = "C'est envoyé à Claude. Je te préviens quand il a fini."
+            debutTache = System.currentTimeMillis()
             try {
-                acc.ecrireClaude(q)
+                acc.envoyerClaude(q)
+                enCours = true
             } catch (e: IllegalStateException) {
                 rep = e.message ?: "Je n'ai pas pu écrire dans Claude."
-                erreur = true
             } catch (e: Exception) {
                 Journal.ajouter("[claude] " + e.javaClass.simpleName)
                 rep = "Je n'ai pas pu écrire dans Claude."
-                erreur = true
             }
-            if (erreur) {
-                try {
-                    val b = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
-                    if (b != null) {
-                        b.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                        ctx.startActivity(b)
-                    }
-                } catch (e: Exception) { }
-            }
+            try { versAstra(ctx) } catch (e: Exception) { }
             ChatGpt.occupe = false
             AstraService.voix?.invoke(rep)
         }.start()
         return "J'écris dans Claude."
+    }
+
+    fun retour(ctx: Context): String {
+        val i = ctx.packageManager.getLaunchIntentForPackage(PAQUET) ?: return ""
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(i)
+        val acc = AstraAccess.instance ?: return ""
+        val fini = try { acc.claudeTermine() } catch (e: Exception) { null }
+        return when (fini) {
+            true -> { enCours = false; "Claude a fini." }
+            false -> "Claude travaille encore, je te préviens."
+            null -> ""
+        }
+    }
+
+    fun etat(ctx: Context): String {
+        if (!enCours) return "Je n'ai aucune tâche en cours dans Claude."
+        if (ChatGpt.occupe) return "Je suis occupée, redemande dans un instant."
+        if (AstraAccess.instance == null) return "Il faut activer l'accessibilité d'Astra dans les paramètres."
+        ChatGpt.occupe = true
+        Thread {
+            var rep = "Je n'arrive pas à voir Claude."
+            try {
+                val s = retour(ctx)
+                if (s.isNotEmpty()) rep = s
+            } catch (e: Exception) { }
+            ChatGpt.occupe = false
+            AstraService.voix?.invoke(rep)
+        }.start()
+        return "Je regarde Claude."
     }
 }

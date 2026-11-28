@@ -32,9 +32,16 @@ object ChatGpt {
             } catch (e: Exception) {
                 Journal.ajouter("[chatgpt] " + e.javaClass.simpleName)
             }
-            try { revenir(ctx) } catch (e: Exception) { }
+            var suite = ""
+            try {
+                if (ClaudeAppli.enCours) {
+                    suite = ClaudeAppli.retour(ctx)
+                } else {
+                    revenir(ctx)
+                }
+            } catch (e: Exception) { }
             occupe = false
-            AstraService.voix?.invoke(rep)
+            AstraService.voix?.invoke((rep + " " + suite).trim())
         }.start()
         return "Je demande à ChatGPT."
     }
