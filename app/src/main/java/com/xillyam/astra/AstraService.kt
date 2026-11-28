@@ -31,7 +31,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         @Volatile var voix: ((String) -> Unit)? = null
         const val SYSTEME = "Tu t'appelles Astra, assistant vocal en français sur un téléphone Android. " +
             "Réponds en 1 ou 2 phrases courtes, sans markdown ni emoji."
-        val APPEL = Regex("\\b(astr|ostra|hastra|aster)\\w*")
+        val APPEL = Regex("\\b(astr|ostra|hastra|aster|estra|asra|ahstra|hastr)\\w*")
     }
 
     @Volatile private var actif = false
@@ -306,7 +306,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         champ("language", "fr")
         champ("temperature", "0")
         champ("response_format", "verbose_json")
-        champ("prompt", "Conversation avec Astra, assistant vocal. Astra.")
+        champ("prompt", Vocab.prompt(this))
         corps.write(("--" + limite + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n").toByteArray())
         corps.write(wav(pcm))
         corps.write(("\r\n--" + limite + "--\r\n").toByteArray())
