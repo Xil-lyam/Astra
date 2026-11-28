@@ -153,6 +153,15 @@ class AstraAccess : AccessibilityService() {
         return attendre(5000) { parcourir(racine()) { saisie(it) } }
     }
 
+    private fun ligneConv(n: AccessibilityNodeInfo, cible: String): Boolean {
+        if (saisie(n) || n.isEditable) return false
+        val l = norm(libelle(n))
+        if (l.isEmpty() || !l.contains(cible)) return false
+        if (l.startsWith("demandez a meta ai")) return false
+        if (l.contains("story") || l.contains("histoire")) return false
+        return true
+    }
+
     fun envoyer(contact: String, message: String): String {
         val cible = norm(contact)
         if (cible.isEmpty()) return "Je n'ai pas compris le nom."
@@ -161,6 +170,11 @@ class AstraAccess : AccessibilityService() {
         attendre(8000) { racine() } ?: return diag("Messenger ne s'est pas ouvert.")
         Thread.sleep(1500)
 
+        val direct = attendre(3000) { parcourir(racine()) { n -> ligneConv(n, cible) } }
+        if (direct != null && cliquer(direct)) {
+            Journal.ajouter("[liste] conversation ouverte")
+            Thread.sleep(2500)
+        } else {
         val champ = attendre(3000) { parcourir(racine()) { saisie(it) } }
             ?: ouvrirMeta()
             ?: ouvrirRecherche()
@@ -172,6 +186,7 @@ class AstraAccess : AccessibilityService() {
             ?: return diag("Je ne trouve pas " + contact + " dans Messenger.")
         cliquer(res)
         Thread.sleep(2500)
+        }
 
         val zone = attendre(6000) { parcourir(racine()) { n -> saisie(n) && norm(n.text?.toString() ?: "") != cible } }
             ?: return diag("Je ne trouve pas la zone de message.")
