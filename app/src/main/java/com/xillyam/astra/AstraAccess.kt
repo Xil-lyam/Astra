@@ -1,6 +1,9 @@
 package com.xillyam.astra
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -57,7 +60,22 @@ class AstraAccess : AccessibilityService() {
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val b = Bundle()
         b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t)
-        return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
+        n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
+        Thread.sleep(500)
+        n.refresh()
+        val debut = norm(t).take(8)
+        if (norm(n.text?.toString() ?: "").startsWith(debut)) return true
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("astra", t))
+            n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            Thread.sleep(400)
+            n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            Thread.sleep(600)
+            n.refresh()
+        } catch (e: Exception) { }
+        return norm(n.text?.toString() ?: "").startsWith(debut)
     }
 
     private fun attendre(delaiMs: Long, f: () -> AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -157,14 +175,14 @@ class AstraAccess : AccessibilityService() {
         Thread.sleep(3000)
         val champ = attendre(8000) { parcourir(racine()) { saisie(it) } }
             ?: throw IllegalStateException(diag("Je ne trouve pas la zone de texte de ChatGPT."))
-        ecrire(champ, question)
+        if (!ecrire(champ, question)) throw IllegalStateException(diag("Je n'arrive pas à écrire dans ChatGPT."))
         Thread.sleep(1000)
         val avant = ArrayList<String>()
         textes(racine(), avant)
         val env = attendre(5000) {
             parcourir(racine()) { n ->
                 val l = norm(libelle(n))
-                !saisie(n) && (l == "envoyer" || l == "send" || l.startsWith("envoyer le message") || l.startsWith("send message"))
+                !saisie(n) && (l == "envoyer" || l == "send" || l == "envoyer un message" || l == "send a message" || l.startsWith("envoyer le message") || l.startsWith("send message"))
             }
         } ?: throw IllegalStateException(diag("Je ne trouve pas le bouton Envoyer de ChatGPT."))
         cliquer(env)
@@ -203,7 +221,7 @@ class AstraAccess : AccessibilityService() {
         val env = attendre(5000) {
             parcourir(racine()) { n ->
                 val l = norm(libelle(n))
-                !saisie(n) && (l == "envoyer" || l == "send" || l.startsWith("envoyer le message") || l.startsWith("send message"))
+                !saisie(n) && (l == "envoyer" || l == "send" || l == "envoyer un message" || l == "send a message" || l.startsWith("envoyer le message") || l.startsWith("send message"))
             }
         } ?: throw IllegalStateException(diag("Je ne trouve pas le bouton Envoyer de Claude."))
         cliquer(env)
@@ -241,7 +259,7 @@ class AstraAccess : AccessibilityService() {
         val env = attendre(5000) {
             parcourir(racine()) { n ->
                 val l = norm(libelle(n))
-                !saisie(n) && (l == "envoyer" || l == "send" || l.startsWith("envoyer le message") || l.startsWith("send message"))
+                !saisie(n) && (l == "envoyer" || l == "send" || l == "envoyer un message" || l == "send a message" || l.startsWith("envoyer le message") || l.startsWith("send message"))
             }
         } ?: throw IllegalStateException(diag("Je ne trouve pas le bouton Envoyer de Claude."))
         cliquer(env)
