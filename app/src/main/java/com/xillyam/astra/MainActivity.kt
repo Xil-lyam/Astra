@@ -86,6 +86,15 @@ class MainActivity : Activity() {
         letterSpacing = 0.08f
         isAllCaps = true
         setOnClickListener { action() }
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN ->
+                    v.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.8f).setDuration(80).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(160).start()
+            }
+            false
+        }
     }
 
     private val rafraichir = object : Runnable {

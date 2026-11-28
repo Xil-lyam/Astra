@@ -11,8 +11,8 @@ import android.view.View
 
 class TachesView(c: Context) : View(c) {
     private val d = resources.displayMetrics.density
-    private val cyan = Color.parseColor("#00E5FF")
-    private val or = Color.parseColor("#FFB300")
+    private val cyan = Color.parseColor("#65EFFF")
+    private val or = Color.parseColor("#FFC978")
     private val gris = Color.parseColor("#3C7A86")
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE; textSize = 11f * d; color = Color.parseColor("#C9F8FF")
@@ -21,7 +21,7 @@ class TachesView(c: Context) : View(c) {
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
     private val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d }
-    private val fond = Paint().apply { color = Color.argb(150, 0, 20, 26) }
+    private val fond = Paint().apply { color = Color.argb(178, 5, 17, 27) }
     private val barre = Paint()
     private val noms = mapOf(
         "ouvrir_appli" to "APPLI", "lampe" to "LAMPE", "minuteur" to "MINUTEUR",
