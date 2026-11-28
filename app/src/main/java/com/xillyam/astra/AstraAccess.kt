@@ -118,14 +118,21 @@ class AstraAccess : AccessibilityService() {
     }
 
     private fun ouvrirMeta(): AccessibilityNodeInfo? {
-        val b = attendre(4000) {
+        val b = attendre(5000) {
             parcourir(racine()) { n ->
                 val l = norm(libelle(n))
-                !saisie(n) && (l.startsWith("demandez a meta ai") || l.startsWith("ask meta ai"))
+                !saisie(n) && !n.isEditable && (l.startsWith("demandez a meta ai") || l.startsWith("ask meta ai"))
             }
-        } ?: return null
-        cliquer(b)
-        return attendre(5000) { parcourir(racine()) { saisie(it) } }
+        }
+        if (b == null) {
+            Journal.ajouter("[meta] champ introuvable")
+            return null
+        }
+        val ok = cliquer(b)
+        Thread.sleep(1500)
+        val champ = attendre(6000) { parcourir(racine()) { saisie(it) || it.isEditable } }
+        Journal.ajouter("[meta] clic=" + ok + " champ=" + (champ != null))
+        return champ
     }
 
     private fun ouvrirRecherche(): AccessibilityNodeInfo? {
@@ -156,13 +163,12 @@ class AstraAccess : AccessibilityService() {
 
         val champ = attendre(3000) { parcourir(racine()) { saisie(it) } }
             ?: ouvrirMeta()
-            ?: ouvrirNouveau()
             ?: ouvrirRecherche()
             ?: return diag("Je ne trouve pas la recherche.")
         ecrire(champ, contact)
         Thread.sleep(2000)
 
-        val res = attendre(6000) { parcourir(racine()) { n -> !saisie(n) && correspond(libelle(n), cible, mot) } }
+        val res = attendre(6000) { parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) } }
             ?: return diag("Je ne trouve pas " + contact + " dans Messenger.")
         cliquer(res)
         Thread.sleep(2500)
