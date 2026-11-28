@@ -38,6 +38,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
     @Volatile private var debutParle = 0L
     @Volatile private var finParle = 0L
     @Volatile private var dernier = 0L
+    @Volatile private var pause = false
     private var tts: TextToSpeech? = null
     private var ttsPret = false
     private var wake: PowerManager.WakeLock? = null
@@ -205,6 +206,36 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         if (texte.length < 2) return
         val bas = texte.lowercase(Locale.FRENCH)
         if (bas.contains("sous-titr") || bas.contains("merci d'avoir")) return
+        val veutPause = Regex("\\b(pause|pauses|veille)\\b").containsMatchIn(bas)
+        if (pause) {
+            if (!APPEL.containsMatchIn(bas)) {
+                Journal.ajouter("(pause) " + texte)
+                return
+            }
+            if (bas.contains("stop")) {
+                pause = false
+            } else if (veutPause) {
+                return
+            } else {
+                pause = false
+                dernier = System.currentTimeMillis()
+                if (bas.trim().split(Regex("\\s+")).size <= 3) {
+                    Journal.ajouter("Toi : " + texte)
+                    Journal.ajouter("Astra : Je t'écoute.")
+                    parler("Je t'écoute.")
+                    return
+                }
+            }
+        }
+        if (veutPause && (APPEL.containsMatchIn(bas) || System.currentTimeMillis() - dernier < 60000)) {
+            pause = true
+            dernier = 0L
+            Journal.ajouter("Toi : " + texte)
+            val m = "D'accord, je me mets en pause. Dis Astra pour reprendre."
+            Journal.ajouter("Astra : " + m)
+            parler(m)
+            return
+        }
         val enConversation = System.currentTimeMillis() - dernier < 60000
         val appele = APPEL.containsMatchIn(bas)
         if (!appele && !enConversation) {
