@@ -209,6 +209,155 @@ class AstraAccess : AccessibilityService() {
         return "Message envoyé à " + contact + "."
     }
 
+    private fun appuiLong(n: AccessibilityNodeInfo): Boolean {
+        var x: AccessibilityNodeInfo? = n
+        var k = 0
+        while (x != null && k < 8) {
+            if (x.isLongClickable) return x.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+            x = x.parent
+            k++
+        }
+        return false
+    }
+
+    // Le message le plus bas a l'ecran dont le texte est celui qu'Astra a envoye.
+    private fun bulle(texte: String): AccessibilityNodeInfo? {
+        val cible = norm(texte)
+        if (cible.isEmpty()) return null
+        var meilleur: AccessibilityNodeInfo? = null
+        var haut = -1
+        fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+            if (n == null || prof > 40) return
+            if (!saisie(n) && !n.isEditable) {
+                val t = norm(n.text?.toString() ?: "")
+                if (t.isNotEmpty() && (t == cible || (cible.length > 20 && t.startsWith(cible.take(20))))) {
+                    val r = android.graphics.Rect()
+                    n.getBoundsInScreen(r)
+                    if (r.top > haut) {
+                        haut = r.top
+                        meilleur = n
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+        }
+        visite(racine(), 0)
+        return meilleur
+    }
+
+    private fun principal(wa: Boolean): Boolean =
+        parcourir(racine()) { n ->
+            if (saisie(n) || n.isEditable) false
+            else if (wa) barreRecherche(n)
+            else {
+                val l = norm(libelle(n))
+                rechercheBtn(n) || l.startsWith("demandez a meta ai") || l.startsWith("ask meta ai")
+            }
+        } != null
+
+    private fun ouvrirConv(wa: Boolean, contact: String): Boolean {
+        val cible = norm(contact)
+        if (cible.isEmpty()) return false
+        val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
+        if (wa) {
+            whatsappPret() ?: return false
+        } else {
+            attendre(8000) { racine() } ?: return false
+        }
+        Thread.sleep(1800)
+        // deja dans la bonne conversation ?
+        val titre = parcourir(racine()) { n ->
+            !saisie(n) && !n.isEditable && norm(libelle(n)).let { it.isNotEmpty() && it.contains(cible) }
+        }
+        if (titre != null && parcourir(racine()) { saisie(it) } != null && !principal(wa)) return true
+        // sinon : retour a l'ecran principal (3 retours maximum)
+        var k = 0
+        while (k < 3 && !principal(wa)) {
+            performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            Thread.sleep(900)
+            k++
+        }
+        if (!principal(wa)) return false
+        if (wa) {
+            val b = attendre(5000) { parcourir(racine()) { barreRecherche(it) } }
+            if (b != null) cliquer(b)
+            val champ = attendre(5000) { parcourir(racine()) { saisie(it) } } ?: return false
+            ecrire(champ, contact)
+            Thread.sleep(2000)
+            val res = attendre(6000) {
+                parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
+            } ?: return false
+            cliquer(res)
+        } else {
+            val direct = attendre(3000) { parcourir(racine()) { n -> ligneConv(n, cible) } }
+            if (!(direct != null && cliquer(direct))) {
+                val champ = attendre(3000) { parcourir(racine()) { saisie(it) } }
+                    ?: ouvrirMeta()
+                    ?: ouvrirRecherche()
+                    ?: return false
+                ecrire(champ, contact)
+                Thread.sleep(2000)
+                val res = attendre(6000) {
+                    parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
+                } ?: return false
+                cliquer(res)
+            }
+        }
+        Thread.sleep(2500)
+        return attendre(6000) { parcourir(racine()) { saisie(it) } } != null
+    }
+
+    private fun retourAstra() {
+        try {
+            val i = packageManager.getLaunchIntentForPackage(packageName)
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+            }
+        } catch (e: Exception) { }
+    }
+
+    private fun effacerEtapes(wa: Boolean, contact: String, texte: String): String {
+        if (!ouvrirConv(wa, contact)) return diag("Je n'arrive pas à rouvrir la conversation avec " + contact + ".")
+        val b = attendre(5000) { bulle(texte) } ?: return diag("Je ne retrouve pas le message à effacer.")
+        if (!appuiLong(b)) return diag("Je n'arrive pas à sélectionner le message.")
+        Thread.sleep(900)
+        val niveau1 = listOf("supprimer", "delete", "retirer", "remove")
+        val m1 = attendre(3500) { parcourir(racine()) { n -> !saisie(n) && niveau1.contains(norm(libelle(n))) } }
+            ?: return diag("Je ne trouve pas le bouton pour supprimer.")
+        cliquer(m1)
+        Thread.sleep(900)
+        // jamais « pour moi » : seulement pour tout le monde
+        val tous = listOf("pour tous", "pour tout le monde", "for everyone", "annuler lenvoi", "unsend")
+        val m2 = attendre(4000) {
+            parcourir(racine()) { n -> !saisie(n) && norm(libelle(n)).let { l -> tous.any { l.contains(it) } } }
+        }
+        if (m2 == null) {
+            performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            return diag("Je ne trouve pas « supprimer pour tous », le message est peut-être trop ancien. Je n'ai rien effacé.")
+        }
+        cliquer(m2)
+        Thread.sleep(900)
+        if (!wa) {
+            val c = parcourir(racine()) { n -> !saisie(n) && niveau1.contains(norm(libelle(n))) }
+            if (c != null) {
+                cliquer(c)
+                Thread.sleep(700)
+            }
+        }
+        Thread.sleep(1200)
+        return if (bulle(texte) == null) "Message effacé pour tout le monde."
+        else diag("Je ne suis pas sûre que le message soit effacé, vérifie.")
+    }
+
+    fun effacerDernier(pkg: String, contact: String, texte: String): String {
+        val wa = pkg.startsWith("com.whatsapp")
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return "Cette appli n'est pas installée."
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
+        return try { effacerEtapes(wa, contact, texte) } finally { retourAstra() }
+    }
+
     private fun tout(n: AccessibilityNodeInfo?, l: MutableList<String>) {
         if (n == null || l.size >= 300) return
         val t = libelle(n)

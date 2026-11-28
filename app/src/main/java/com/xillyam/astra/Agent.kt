@@ -86,6 +86,7 @@ object Agent {
         "Mémoire sur la personne : " + Memoire.texte(ctx) + ". Utilise les surnoms pour retrouver le bon contact : dans les outils, mets toujours le nom exact du contact, jamais le surnom. " +
         "Si la personne demande de retenir quelque chose (« retiens que maman c'est... », « souviens-toi que... »), appelle retenir : surnom et contact pour un surnom de contact, fait pour une autre information courte. Si elle demande d'oublier, appelle oublier avec le surnom ou le mot concerné ; pour tout oublier (sujet tout), demande d'abord confirmation. N'enregistre jamais un mot de passe, un code, un numéro de carte ou une information de santé. Si elle corrige un nom que tu avais mal compris, propose une seule fois de retenir la correction. " +
         "Si la personne demande d'envoyer un message sans dire par quelle appli (ni SMS ou texto, ni WhatsApp, ni Messenger), n'appelle aucun outil : demande seulement « WhatsApp, SMS, Messenger ou autre ? ». Garde en tête le contact et le texte déjà donnés ; quand elle répond, appelle l'outil de l'appli choisie avec eux, sans reposer de question. Si la mémoire indique l'appli habituelle pour ce contact ou en général, utilise-la sans demander. Si elle répond une autre appli, dis que tu sais envoyer seulement par WhatsApp, SMS ou Messenger et propose d'ouvrir l'appli qu'elle veut. " +
+        "« Ouvre le message de [contact] sur [appli] puis envoie [texte] » est un seul envoi : appelle l'outil de l'appli avec le contact et le texte, sans ouvrir_appli. Si la personne dit efface, supprime ou annule le message juste après un envoi, appelle effacer_dernier_message (pas annuler_appel) ; pour un SMS, dis que tu ne peux pas l'effacer. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -157,6 +158,7 @@ object Agent {
             emptyList()))
         .put(outil("oublier", "Oublie un surnom ou une information retenue. Pour tout oublier, sujet vaut tout, seulement après confirmation.",
             JSONObject().put("sujet", p("string", "Le surnom ou un mot de l'information à oublier, ou tout")), listOf("sujet")))
+        .put(outil("effacer_dernier_message", "Efface pour tout le monde le dernier message qu'Astra vient d'envoyer par WhatsApp ou Messenger (pas un SMS). Seulement si la personne dit efface, supprime ou annule le message qu'elle vient d'envoyer.", JSONObject(), emptyList()))
         .put(outil("eteindre_astra", "Éteint complètement Astra. Seulement si la personne demande clairement qu'Astra s'éteigne ou s'arrête de fonctionner. Jamais pour une simple demande de se taire.", JSONObject(), emptyList()))
         .put(outil("mettre_en_pause", "Met Astra en pause : elle n'écoute plus jusqu'à ce que la personne dise Astra. Pour pause, veille, ne plus écouter un moment.", JSONObject(), emptyList()))
 
@@ -200,6 +202,18 @@ object Agent {
         }
     }
 
+    // Apres un envoi reussi : compte l'appli utilisee pour ce contact et retient le message pour pouvoir l'effacer.
+    private fun suiviEnvoi(ctx: Context, appli: String, a: JSONObject, resultat: String): String {
+        try {
+            val t = resultat.lowercase(Locale.FRENCH)
+            if (t.contains("envoyé") && !t.contains(" pas ") && a.optString("message").isNotBlank()) {
+                Memoire.compter(ctx, a.optString("contact"), appli)
+                Effacer.noter(appli, a.optString("contact"), a.optString("message"))
+            }
+        } catch (e: Exception) { }
+        return resultat
+    }
+
     private fun duree(s: Int): String =
         if (s < 60) "$s secondes"
         else if (s % 60 == 0) "${s / 60} minutes"
@@ -209,6 +223,7 @@ object Agent {
         when (nom) {
             "retenir" -> return Memoire.retenir(ctx, a.optString("surnom"), a.optString("contact"), a.optString("fait"))
             "oublier" -> return Memoire.oublier(ctx, a.optString("sujet"))
+            "effacer_dernier_message" -> return Effacer.effacer(ctx)
             "eteindre_astra" -> { AstraService.ordreAgent = "eteindre"; return "D'accord, je m'éteins." }
             "mettre_en_pause" -> { AstraService.ordreAgent = "pause"; return "D'accord, je me mets en pause." }
             "prendre_photo" -> return AppareilPhoto.prendre(ctx, false, a.optString("camera"), 0)
@@ -262,8 +277,8 @@ object Agent {
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, (mx * n / 100).coerceIn(0, mx), 0)
                 return "Volume à $n pour cent."
             }
-            "envoyer_message" -> return Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"))
-            "envoyer_sms" -> return Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"), true)
+            "envoyer_message" -> return suiviEnvoi(ctx, "Messenger", a, Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message")))
+            "envoyer_sms" -> return suiviEnvoi(ctx, "SMS", a, Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"), true))
             "demander_chatgpt" -> return ChatGpt.demarrer(ctx, a.optString("requete"))
             "demander_claude" -> return ClaudeAppli.demarrer(ctx, a.optString("requete"))
             "etat_claude" -> return ClaudeAppli.etat(ctx)
@@ -273,7 +288,7 @@ object Agent {
             "appeler" -> return Appel.demarrer(ctx, a.optString("contact"), a.optString("numero"))
             "confirmer_appel" -> return Appel.confirmer(ctx)
             "annuler_appel" -> return Appel.annuler()
-            "envoyer_whatsapp" -> return WhatsApp.envoyer(ctx, a.optString("contact"), a.optString("message"))
+            "envoyer_whatsapp" -> return suiviEnvoi(ctx, "WhatsApp", a, WhatsApp.envoyer(ctx, a.optString("contact"), a.optString("message")))
             "vues_statut_whatsapp" -> return WhatsApp.statut(ctx)
             "lire_messages" -> return LireMessages.lire(ctx, a.optString("contact"), a.optInt("nombre", 2), a.optString("appli"))
             "recherche_web" -> {

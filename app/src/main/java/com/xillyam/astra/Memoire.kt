@@ -23,6 +23,52 @@ object Memoire {
     private fun propre(t: String, max: Int): String =
         t.replace(Regex("[\\r\\n\\t]+"), " ").replace("\"", "'").trim().take(max)
 
+    // Compte les envois : appli utilisee pour chaque contact.
+    @Synchronized
+    fun compter(ctx: Context, contact: String, appli: String) {
+        val c = propre(contact, 60).lowercase(Locale.FRENCH)
+        if (c.isEmpty() || appli.isEmpty()) return
+        val o = charger(ctx)
+        val u = o.optJSONObject("usage") ?: JSONObject()
+        val e = u.optJSONObject(c) ?: JSONObject()
+        e.put(appli, e.optInt(appli, 0) + 1)
+        u.put(c, e)
+        if (u.length() > 60) {
+            val premier = u.keys().next()
+            if (premier != c) u.remove(premier)
+        }
+        o.put("usage", u)
+        sauver(ctx, o)
+    }
+
+    // Appli habituelle : au moins 3 envois, dont 70 % avec la meme appli.
+    private fun habitudes(o: JSONObject): List<String> {
+        val r = ArrayList<String>()
+        val u = o.optJSONObject("usage") ?: return r
+        val ks = u.keys()
+        while (ks.hasNext()) {
+            val c = ks.next()
+            val e = u.optJSONObject(c) ?: continue
+            var total = 0
+            var meilleur = ""
+            var nb = 0
+            val ap = e.keys()
+            while (ap.hasNext()) {
+                val a = ap.next()
+                val n = e.optInt(a, 0)
+                total += n
+                if (n > nb) {
+                    nb = n
+                    meilleur = a
+                }
+            }
+            if (total >= 3 && nb * 10 >= total * 7) {
+                r.add("pour écrire à " + c + ", appli habituelle : " + meilleur + " (n'en demande pas d'autre)")
+            }
+        }
+        return r
+    }
+
     // Texte donne a l'IA a chaque demande.
     fun texte(ctx: Context): String {
         val o = charger(ctx)
@@ -35,6 +81,7 @@ object Memoire {
             parts.add("« " + k + " » désigne le contact " + sn.optString(k))
         }
         for (i in 0 until fa.length()) parts.add(fa.optString(i))
+        parts.addAll(habitudes(o))
         return if (parts.isEmpty()) "rien pour l'instant" else parts.joinToString(" ; ")
     }
 
