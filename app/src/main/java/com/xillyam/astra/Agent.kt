@@ -46,6 +46,7 @@ object Agent {
         "Si la personne demande clairement qu'Astra s'éteigne ou s'arrête complètement de fonctionner, appelle eteindre_astra. Si elle demande une pause, de se mettre en veille ou de ne plus écouter pour le moment, appelle mettre_en_pause. " +
         "Pour prendre une photo ou filmer avec l'appareil photo du téléphone (pas les photos de la galerie), appelle prendre_photo ou prendre_video. camera vaut avant pour de face ou selfie, arriere pour de derrière, vide si la personne ne précise pas. " +
         "Pour une capture d'écran (screenshot), appelle capture_ecran. " +
+        "Pour lire ou donner les derniers messages reçus (SMS, WhatsApp, Messenger), d'un contact nommé ou les plus récents si aucun nom n'est dit, appelle lire_messages. Jamais pour envoyer un message. " +
         "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
         "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
@@ -111,6 +112,9 @@ object Agent {
         .put(outil("prendre_video", "Ouvre l'appareil photo du téléphone, filme une vidéo puis l'arrête après la durée. Pour capture vidéo, filmer, enregistrer une vidéo avec la caméra.",
             JSONObject().put("camera", p("string", "avant pour de face ou selfie, arriere pour de derrière, vide si non précisé"))
                 .put("secondes", p("integer", "Durée en secondes, 30 si non précisée")),
+            emptyList()))
+        .put(outil("lire_messages", "Donne et lit à voix haute les derniers messages reçus (SMS, WhatsApp, Messenger), d'un contact précis ou les plus récents si aucun nom n'est dit. Jamais pour écrire ou envoyer un message.",
+            JSONObject().put("contact", p("string", "Nom du contact, vide pour tous les contacts")).put("nombre", p("integer", "Combien de messages, 2 si non précisé")).put("appli", p("string", "sms, whatsapp ou messenger, vide pour toutes")),
             emptyList()))
         .put(outil("eteindre_astra", "Éteint complètement Astra. Seulement si la personne demande clairement qu'Astra s'éteigne ou s'arrête de fonctionner. Jamais pour une simple demande de se taire.", JSONObject(), emptyList()))
         .put(outil("mettre_en_pause", "Met Astra en pause : elle n'écoute plus jusqu'à ce que la personne dise Astra. Pour pause, veille, ne plus écouter un moment.", JSONObject(), emptyList()))
@@ -188,6 +192,7 @@ object Agent {
             "annuler_appel" -> return Appel.annuler()
             "envoyer_whatsapp" -> return WhatsApp.envoyer(ctx, a.optString("contact"), a.optString("message"))
             "vues_statut_whatsapp" -> return WhatsApp.statut(ctx)
+            "lire_messages" -> return LireMessages.lire(ctx, a.optString("contact"), a.optInt("nombre", 2), a.optString("appli"))
             "recherche_web" -> {
                 val q = a.optString("requete")
                 if (q.isBlank()) return "Que dois-je chercher ?"
@@ -202,6 +207,7 @@ object Agent {
     }
 
     fun executer(ctx: Context, cle: String, texte: String): String {
+        LireMessages.lu = false
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content", systeme(ctx)))
         for ((r, t) in hist) msgs.put(JSONObject().put("role", r).put("content", t))
@@ -305,7 +311,8 @@ object Agent {
 
         val final = if (reponse.isBlank()) "Je n'ai pas compris." else reponse
         hist.add(Pair("user", texte))
-        hist.add(Pair("assistant", final))
+        hist.add(Pair("assistant", if (LireMessages.lu) "Messages lus à voix haute." else final))
+        LireMessages.lu = false
         while (hist.size > 6) hist.removeAt(0)
         return final
     }
