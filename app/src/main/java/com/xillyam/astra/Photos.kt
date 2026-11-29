@@ -67,6 +67,7 @@ object Photos {
     }
 
     fun vider() {
+        PhotoCarte.fermerTout()
         detach.clear()
         active = null
         ids = emptyList()
