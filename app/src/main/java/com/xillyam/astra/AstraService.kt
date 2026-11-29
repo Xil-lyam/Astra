@@ -72,6 +72,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "astra:ecoute")
             wake?.acquire()
+            Local.charger(applicationContext)
             tts = TextToSpeech(this, this)
             Thread { boucle() }.start()
         }
@@ -210,7 +211,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                         if (d.size > 12000 && maintenant - dernierCoupe > 1500) {
                             dernierCoupe = maintenant
                             try {
-                                val t = transcrire(d).lowercase(Locale.FRENCH)
+                                val t = (Local.texte(d) ?: transcrire(d)).lowercase(Locale.FRENCH)
                                 val nbMots = t.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
                                 if (Regex("arr[eê]te|tais-toi|tais toi|silence|chut|stop|ça suffit|ca suffit").containsMatchIn(t) && (APPEL.containsMatchIn(t) || nbMots <= 5)) {
                                     tts?.stop()
@@ -263,7 +264,11 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                         duree = 0
                         if (donnees.size > 16000) {
                             try {
-                                traiter(donnees)
+                                if (veilleLocale(donnees)) {
+                                    // ignore localement, rien envoye a Groq
+                                } else {
+                                    traiter(donnees)
+                                }
                             } catch (e: Exception) {
                                 Log.e("Astra", "erreur", e)
                                 Journal.ajouter("Erreur : " + e.message)
@@ -277,6 +282,19 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             try { rec.stop() } catch (e: Exception) { }
             rec.release()
         }
+    }
+
+    // Vrai si la phrase est a ignorer : on n'est pas en conversation et « Astra » n'a pas ete dit.
+    // Verification faite sur le telephone avec Vosk, sans appeler Groq.
+    private fun veilleLocale(d: ByteArray): Boolean {
+        val besoinAppel = pause || (Messagerie.etape == 0 && System.currentTimeMillis() - dernier >= 60000)
+        if (!besoinAppel) return false
+        val t = Local.texte(d) ?: return false
+        val bas = t.lowercase(Locale.FRENCH)
+        val appelLocal = Regex("\\b(h?astr|ostra|aster|estra|asra|ahstra)\\w*|\\bas[- ]tra|\\ba[- ]stra|\\bà[- ]?stra")
+        if (APPEL.containsMatchIn(bas) || appelLocal.containsMatchIn(bas)) return false
+        if (t.isNotBlank()) Journal.ajouter("(ignoré) " + t)
+        return true
     }
 
     private fun cle(): String {
