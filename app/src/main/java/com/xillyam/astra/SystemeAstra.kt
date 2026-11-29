@@ -94,7 +94,7 @@ object Systeme {
                     wm.isWifiEnabled = allumer
                     return if (allumer) "Wi-Fi activé." else "Wi-Fi coupé."
                 }
-            } catch (e: Exception) { }
+            } catch (e: Exception) { Journal.erreur("wifi", e) }
         }
         val nom = if (wifi) "Wi-Fi" else "Bluetooth"
         if (etat != null && etat == allumer) {

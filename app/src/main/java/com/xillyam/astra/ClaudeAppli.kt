@@ -68,7 +68,7 @@ object ClaudeAppli {
             try {
                 val s = retour(ctx)
                 if (s.isNotEmpty()) rep = s
-            } catch (e: Exception) { }
+            } catch (e: Exception) { Journal.erreur("retour claude", e) }
             ChatGpt.occupe = false
             AstraService.voix?.invoke(rep)
         }.start()

@@ -74,7 +74,7 @@ class AstraAccess : AccessibilityService() {
             n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
             Thread.sleep(600)
             n.refresh()
-        } catch (e: Exception) { }
+        } catch (e: Exception) { Journal.erreur("coller texte", e) }
         return norm(n.text?.toString() ?: "").startsWith(debut)
     }
 
@@ -194,7 +194,7 @@ class AstraAccess : AccessibilityService() {
             val l = ArrayList<String>()
             textes(racine(), l)
             Cartes.poser(titre, l.map { it.take(60) }.distinct().take(15).joinToString("\n"))
-        } catch (e: Exception) { }
+        } catch (e: Exception) { Journal.erreur("cartes", e) }
     }
 
     fun envoyer(contact: String, message: String): String {

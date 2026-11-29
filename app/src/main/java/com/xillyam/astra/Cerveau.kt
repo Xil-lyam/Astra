@@ -88,7 +88,7 @@ object Cerveau {
             } else {
                 c.disconnect()
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) { Journal.erreur("modèles openrouter", e) }
         orListe = liste
         // Si la liste en ligne a echoue, on reessaie dans 10 minutes.
         orDate = if (ok) now else now - (6 * 3600 * 1000L - 600000L)

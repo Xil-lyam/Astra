@@ -6,7 +6,7 @@ import android.service.notification.StatusBarNotification
 class AstraNotif : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
-        try { LireMessages.noter(sbn) } catch (e: Exception) { }
+        try { LireMessages.noter(sbn) } catch (e: Exception) { Journal.erreur("notification", e) }
         if (sbn.packageName != "com.anthropic.claude") return
         if (sbn.isOngoing) return
         if (!ClaudeAppli.enCours) return
