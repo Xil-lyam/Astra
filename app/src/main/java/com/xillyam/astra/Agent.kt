@@ -372,6 +372,12 @@ object Agent {
             Journal.ajouter("[regle] " + repRegle)
             return repRegle
         }
+        // Regles apprises (phrases deja comprises par l'IA une premiere fois) : execution locale.
+        val repAppris = try { Appris.chercher(ctx, texte) } catch (e: Exception) { null }
+        if (repAppris != null) {
+            Journal.ajouter("[appris] " + repAppris)
+            return repAppris
+        }
         // Ordre simple « ouvre <appli> » : pas besoin de l'IA (marche meme si les modeles gratuits sont a leur limite).
         val simple = OuvrirAppli.extraire(texte)
         if (simple != null) {
@@ -442,6 +448,7 @@ object Agent {
                     if (nom != "demander_chatgpt" && nom != "demander_claude" && nom != "lire_messages" && s.length <= 140 && ressembleEchec(s)) echecs.add(nom + " : " + s) else bons.add(s)
                     resume.add(nom + args.toString().take(150))
                     Etat.finir(k, s)
+                    if (calls.length() == 1 && !ressembleEchec(s)) Appris.apprendre(texte, nom, args)
                     if (k < n - 1) Thread.sleep(1200)
                 }
                 if (calls.length() > MAX) sorties.add("Je n'ai fait que les " + MAX + " premières.")
