@@ -835,4 +835,53 @@ class AstraAccess : AccessibilityService() {
         }
         return true
     }
+
+    // ---------- controle de l'ecran SANS root ----------
+
+    fun verrouiller(): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) else false
+
+    @Suppress("DEPRECATION")
+    fun allumer(): Boolean = try {
+        val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val wl = pm.newWakeLock(
+            android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "astra:reveil")
+        wl.acquire(4000L)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    fun glisserHaut(l: Int, h: Int): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val p = android.graphics.Path()
+            p.moveTo(l / 2f, h * 0.85f)
+            p.lineTo(l / 2f, h * 0.25f)
+            val g = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(p, 0L, 300L))
+                .build()
+            dispatchGesture(g, null, null)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // Reglages du clavier PIN (fractions de l'ecran). A ajuster si les touches sont ratees.
+    private val pinX = floatArrayOf(0.20f, 0.50f, 0.80f)
+    private val pinY = floatArrayOf(0.54f, 0.65f, 0.76f, 0.87f)
+
+    fun taperPin(pin: String, l: Int, h: Int): Boolean {
+        for (ch in pin) {
+            if (!ch.isDigit()) continue
+            val d = ch - '0'
+            val col = if (d == 0) 1 else (d - 1) % 3
+            val lig = if (d == 0) 3 else (d - 1) / 3
+            toucher(l * pinX[col], h * pinY[lig])
+            Thread.sleep(260)
+        }
+        toucher(l * pinX[2], h * pinY[3])
+        return true
+    }
 }

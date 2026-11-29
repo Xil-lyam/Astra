@@ -33,17 +33,16 @@ object RootControl {
 
     fun eteindre(): Boolean = su("reboot -p")
     fun redemarrer(): Boolean = su("reboot")
-    fun allumerEcran(): Boolean = su("input keyevent KEYCODE_WAKEUP")
-    fun verrouillerEcran(): Boolean = su("input keyevent KEYCODE_SLEEP")
+    fun allumerEcran(): Boolean = AstraAccess.instance?.allumer() ?: false
+    fun verrouillerEcran(): Boolean = AstraAccess.instance?.verrouiller() ?: false
 
     fun deverrouiller(largeur: Int, hauteur: Int, pin: String? = null): Boolean {
         if (!allumerEcran()) return false
         Thread.sleep(500)
-        su("input swipe ${largeur / 2} ${hauteur * 3 / 4} ${largeur / 2} ${hauteur / 4} 300")
+        AstraAccess.instance?.glisserHaut(largeur, hauteur)
         if (pin != null && pin.isNotEmpty() && pin.all { it.isDigit() }) {
             Thread.sleep(400)
-            su("input text $pin")
-            su("input keyevent 66")
+            AstraAccess.instance?.taperPin(pin, largeur, hauteur)
         }
         return true
     }
@@ -66,8 +65,8 @@ object RootControl {
                 attenteConfirmation = null
                 if (non) return "D'accord, j'annule."
                 return when (action) {
-                    "eteindre" -> if (eteindre()) "J'éteins le téléphone." else "Échec : accès root refusé."
-                    "redemarrer" -> if (redemarrer()) "Je redémarre." else "Échec : accès root refusé."
+                    "eteindre" -> if (eteindre()) "J'éteins le téléphone." else "Échec : active le service d'accessibilité d'Astra."
+                    "redemarrer" -> if (redemarrer()) "Je redémarre." else "Échec : active le service d'accessibilité d'Astra."
                     else -> null
                 }
             }
@@ -90,21 +89,15 @@ object RootControl {
             }
             (("verrou" in t || "verou" in t) && !dever(t)) ||
                 (("éteins" in t || "eteins" in t) && ("écran" in t || "ecran" in t)) ->
-                if (verrouillerEcran()) "Écran verrouillé." else "Échec : accès root refusé."
-            ("éteins" in t || "eteins" in t || "éteint" in t) && parleDuTel(t) -> {
-                attenteConfirmation = "eteindre"
-                attenteDepuis = System.currentTimeMillis()
-                "Tu veux vraiment éteindre le téléphone ? Dis oui pour confirmer."
-            }
-            ("redémarre" in t || "redemarre" in t) && parleDuTel(t) -> {
-                attenteConfirmation = "redemarrer"
-                attenteDepuis = System.currentTimeMillis()
-                "Tu veux vraiment redémarrer ? Dis oui pour confirmer."
-            }
+                if (verrouillerEcran()) "Écran verrouillé." else "Échec : active le service d'accessibilité d'Astra."
+            ("éteins" in t || "eteins" in t || "éteint" in t) && parleDuTel(t) ->
+                "Je ne peux pas éteindre le téléphone sans root."
+            ("redémarre" in t || "redemarre" in t) && parleDuTel(t) ->
+                "Je ne peux pas redémarrer le téléphone sans root."
             "allume" in t && ("écran" in t || "ecran" in t) ->
-                if (allumerEcran()) "Écran allumé." else "Échec : accès root refusé."
+                if (allumerEcran()) "Écran allumé." else "Échec : active le service d'accessibilité d'Astra."
             dever(t) ->
-                if (deverrouiller(largeur, hauteur, CodeStore.get(ctx))) "Déverrouillé." else "Échec : accès root refusé."
+                if (deverrouiller(largeur, hauteur, CodeStore.get(ctx))) "Déverrouillé." else "Échec : active le service d'accessibilité d'Astra."
             else -> null
         }
     }
