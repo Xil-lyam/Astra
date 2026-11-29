@@ -515,6 +515,11 @@ object Musique {
         return tete + noms + "." + reste
     }
 
+    // Acces pour la fenetre flottante
+    fun titresListe(): List<String> = synchronized(this) { liste.map { it.nom() } }
+    fun courantIndex(): Int = courant
+    fun lireIndex(i: Int): Boolean = jouerIndex(i)
+
     fun liberer() {
         try {
             mp?.setOnCompletionListener(null)
