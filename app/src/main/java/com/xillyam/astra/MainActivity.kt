@@ -380,6 +380,7 @@ class MainActivity : Activity() {
         defilePhotos = null
         val ids = Photos.liste()
         if (ids.isEmpty()) return
+        if (android.provider.Settings.canDrawOverlays(this)) return // ASTRA-UNE-FENETRE
         val choisie = Photos.choisie
 
         val pan = LinearLayout(this)
