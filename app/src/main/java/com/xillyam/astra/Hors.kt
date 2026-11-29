@@ -26,7 +26,7 @@ object Hors {
             .replace(Regex("\\s+"), " ").trim()
 
     fun repondre(ctx: Context, texte: String): String? {
-        val n = Nombres.convertir(norm(texte))
+        val n = Epure.nettoyer(Nombres.convertir(norm(texte)))
         try {
             val plus = HorsPlus.repondre(ctx, n)
             if (plus != null) return plus
