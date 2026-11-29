@@ -82,7 +82,30 @@ object Suggestions {
             listOf("Ouvre [appli]", "Lance [appli]")),
         Cat("Questions (avec internet)", "",
             listOf("question", "explique", "cherche", "recherche", "pourquoi", "comment", "combien"),
-            listOf("Demande à ChatGPT [question]", "Demande à Claude [question]"))
+            listOf("Demande à ChatGPT [question]", "Demande à Claude [question]")),
+        Cat("Musique (avancer / reculer)", "",
+            listOf("avance", "avancer", "recule", "reculer", "rembobine", "saute"),
+            listOf("Avance de [durée]", "Recule de [durée]", "Va à [durée] dans la chanson")),
+        Cat("Recherche web", "",
+            listOf("google", "web", "navigateur", "trouve"),
+            listOf("Cherche [sujet] sur internet", "Ouvre Google et cherche [sujet]")),
+        Cat("Caméra / traduction", "",
+            listOf("scanner", "scanne", "camera", "traduis", "traduire", "traduction", "interprete", "direct", "live", "lire", "decris"),
+            listOf("Lis ce texte avec la caméra", "Traduis ce texte en [langue]", "Traduis en direct en [langue]",
+                "Arrête la traduction")),
+        Cat("Mémoire", "",
+            listOf("retiens", "retenir", "souviens", "memorise", "oublie", "oublier", "surnom"),
+            listOf("Retiens que [surnom] c'est [nom]", "Oublie [sujet]")),
+        Cat("Fenêtres", "",
+            listOf("fenetre", "fenetres", "transparence", "transparent", "agrandis", "agrandir", "reduis", "reduire"),
+            listOf("Rends les fenêtres transparentes à [nombre] pour cent", "Réduis les fenêtres de [nombre] pour cent",
+                "Agrandis les fenêtres")),
+        Cat("Notes / calcul", "",
+            listOf("note", "notes", "calcule", "calcul", "racine", "moitie", "double"),
+            listOf("Lis mes notes", "Efface mes notes", "Calcule [opération]")),
+        Cat("Blague / hasard", "",
+            listOf("blague", "drole", "hasard", "choisis", "choisir", "decide", "tranche"),
+            listOf("Raconte-moi une blague", "Lance un dé", "Pile ou face", "Choisis entre [A] ou [B]"))
     )
 
     // Categories montrees quand aucun mot connu n'a ete reconnu
