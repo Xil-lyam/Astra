@@ -57,6 +57,7 @@ object Messagerie {
                 etape = 0
                 Thread {
                     val r = try { Sms.envoyer(ctx, c, m) } catch (e: Exception) { "Je n'ai pas pu envoyer le SMS." }
+                    try { if (r.contains("envoyé") && !r.contains(" pas ")) { Memoire.compter(ctx, c, "SMS"); Effacer.noter("SMS", c, m) } } catch (e: Exception) { }
                     fin(r)
                 }.start()
                 return "J'envoie."

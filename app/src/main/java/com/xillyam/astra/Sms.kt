@@ -1,17 +1,45 @@
 package com.xillyam.astra
 
 import android.Manifest
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.ContactsContract
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 object Sms {
     private class Res(val num: String? = null, val nom: String = "", val erreur: String? = null)
 
     private fun autorise(ctx: Context, p: String): Boolean =
         ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    // Un contact peut avoir plusieurs numeros : on prefere le mobile.
+    private fun scoreNumero(num: String, type: Int): Int {
+        val n = num.filter { it.isDigit() || it == '+' }
+        if (type == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE) return 3
+        if (n.startsWith("06") || n.startsWith("07") || n.startsWith("+336") ||
+            n.startsWith("+337") || n.startsWith("00336") || n.startsWith("00337")) return 3
+        if (type == ContactsContract.CommonDataKinds.Phone.TYPE_HOME ||
+            type == ContactsContract.CommonDataKinds.Phone.TYPE_WORK) return 1
+        return 2
+    }
+
+    private fun garder(m: LinkedHashMap<String, String>, sc: HashMap<String, Int>, nom: String, num: String, s: Int) {
+        val ancien = sc[nom]
+        if (ancien == null || s > ancien) {
+            m[nom] = num
+            sc[nom] = s
+        }
+    }
 
     private fun trouver(ctx: Context, saisi: String): Res {
         val s = saisi.trim()
@@ -27,23 +55,28 @@ object Sms {
         val exacts = LinkedHashMap<String, String>()
         val proches = LinkedHashMap<String, String>()
         val tous = LinkedHashMap<String, String>()
+        val scE = HashMap<String, Int>()
+        val scP = HashMap<String, Int>()
+        val scT = HashMap<String, Int>()
         val c = ctx.contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
             arrayOf(
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                ContactsContract.CommonDataKinds.Phone.NUMBER
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.TYPE
             ), null, null, null
         )
         c?.use {
             while (it.moveToNext()) {
                 val nom = it.getString(0) ?: continue
                 val num = it.getString(1) ?: continue
+                val sc = scoreNumero(num, it.getInt(2))
                 val nn = AstraAccess.norm(nom)
-                if (!tous.containsKey(nom)) tous[nom] = num
+                garder(tous, scT, nom, num, sc)
                 if (nn == cible) {
-                    if (!exacts.containsKey(nom)) exacts[nom] = num
+                    garder(exacts, scE, nom, num, sc)
                 } else if (nn.contains(cible) || nn.split(" ").any { w -> w.startsWith(mot) }) {
-                    if (!proches.containsKey(nom)) proches[nom] = num
+                    garder(proches, scP, nom, num, sc)
                 }
             }
         }
@@ -81,23 +114,73 @@ object Sms {
         return d[a.length][b.length]
     }
 
-    fun envoyer(ctx: Context, contact: String, message: String): String {
-        if (!autorise(ctx, Manifest.permission.SEND_SMS)) {
-            return "Il faut autoriser l'envoi de SMS pour Astra dans les réglages."
+    // SIM par defaut pour les SMS (important en double SIM)
+    private fun gestionnaire(ctx: Context): SmsManager {
+        val id = try { SubscriptionManager.getDefaultSmsSubscriptionId() } catch (e: Exception) { -1 }
+        val valide = id != SubscriptionManager.INVALID_SUBSCRIPTION_ID && id >= 0
+        if (Build.VERSION.SDK_INT >= 31) {
+            val base = ctx.getSystemService(SmsManager::class.java)
+            return if (valide) base.createForSubscriptionId(id) else base
         }
+        @Suppress("DEPRECATION")
+        return if (valide) SmsManager.getSmsManagerForSubscriptionId(id) else SmsManager.getDefault()
+    }
+
+    fun envoyer(ctx0: Context, contact: String, message: String): String {
+        val ctx = ctx0.applicationContext
+        if (!autorise(ctx, Manifest.permission.SEND_SMS)) {
+            Journal.ajouter("[sms] permission SEND_SMS refusée")
+            return "Il faut autoriser l'envoi de SMS pour Astra dans les réglages de l'application."
+        }
+        if (message.isBlank()) return "Le message est vide."
         val r = trouver(ctx, contact)
         if (r.erreur != null) {
             Journal.ajouter("[sms] " + r.erreur)
             return r.erreur
         }
         val num = r.num ?: return "Je n'ai pas de numéro."
-        val sm: SmsManager = if (Build.VERSION.SDK_INT >= 31) {
-            ctx.getSystemService(SmsManager::class.java)
-        } else {
-            @Suppress("DEPRECATION") SmsManager.getDefault()
+        val action = "com.xillyam.astra.SMS_ENVOI_" + System.nanoTime()
+        var rec: BroadcastReceiver? = null
+        try {
+            val sm = gestionnaire(ctx)
+            val parts = sm.divideMessage(message)
+            val attente = CountDownLatch(parts.size)
+            val ok = AtomicBoolean(true)
+            rec = object : BroadcastReceiver() {
+                override fun onReceive(c: Context?, i: Intent?) {
+                    if (resultCode != Activity.RESULT_OK) {
+                        ok.set(false)
+                        Journal.ajouter("[sms] échec Android, code " + resultCode)
+                    }
+                    attente.countDown()
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                ctx.registerReceiver(rec, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                ctx.registerReceiver(rec, IntentFilter(action))
+            }
+            val sent = ArrayList<PendingIntent>()
+            for (k in 0 until parts.size) {
+                sent.add(PendingIntent.getBroadcast(
+                    ctx, k, Intent(action).setPackage(ctx.packageName),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            }
+            sm.sendMultipartTextMessage(num, null, parts, sent, null)
+            val fini = attente.await(25, TimeUnit.SECONDS)
+            if (!fini) {
+                Journal.ajouter("[sms] pas de confirmation Android")
+                return "Je n'ai pas reçu de confirmation d'envoi du SMS à " + r.nom + "."
+            }
+            if (!ok.get()) {
+                return "Le SMS à " + r.nom + " n'est pas parti. Vérifie le réseau et la carte SIM."
+            }
+            return "SMS envoyé à " + r.nom + "."
+        } catch (e: Exception) {
+            Journal.ajouter("[sms] erreur : " + e)
+            return "Je n'ai pas pu envoyer le SMS."
+        } finally {
+            try { if (rec != null) ctx.unregisterReceiver(rec) } catch (e: Exception) { }
         }
-        val parts = sm.divideMessage(message)
-        sm.sendMultipartTextMessage(num, null, parts, null, null)
-        return "SMS envoyé à " + r.nom + "."
     }
 }
