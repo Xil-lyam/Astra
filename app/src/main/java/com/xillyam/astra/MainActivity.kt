@@ -66,6 +66,7 @@ class MainActivity : Activity() {
     private lateinit var panneau: LinearLayout
     private lateinit var voile: View
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var autor: Autorisations
     private var derniereLongueur = 0
     private var panneauOuvert = false
     private lateinit var couche: FrameLayout
@@ -723,10 +724,13 @@ class MainActivity : Activity() {
         racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
         racine.addView(panneau, FrameLayout.LayoutParams(dp(290), -1))
         setContentView(racine)
+        autor = Autorisations(this)
+        autor.demarrer()
     }
 
     override fun onResume() {
         super.onResume()
+        if (::autor.isInitialized) autor.reprendre()
         handler.post(rafraichir)
     }
 
@@ -748,6 +752,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == Autorisations.CODE) {
+            autor.suite()
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             lancer()
         } else {
