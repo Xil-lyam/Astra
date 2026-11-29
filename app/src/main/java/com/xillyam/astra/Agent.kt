@@ -432,13 +432,14 @@ object Agent {
         val rep = res.rep
         if (code == -1) {
             Journal.ajouter("Cerveau : aucun serveur joignable")
-            return "Je n'arrive pas à joindre mes serveurs."
+            return Suggestions.proposer(ctx, texte)
         }
         if (code == 401 || code == 403) return "Mes clés sont refusées, vérifie-les dans les paramètres."
         if (code == 429) {
             Journal.ajouter("Cerveau : tous les modèles gratuits sont à leur limite")
-            return "J'ai atteint la limite de tous mes modèles gratuits, réessaie dans une minute."
+            return Suggestions.proposer(ctx, texte)
         }
+        if (code >= 500) return Suggestions.proposer(ctx, texte)
         if (code != 200) {
             Journal.ajouter("Cerveau : erreur " + code + " " + rep.take(120))
             return "Je n'ai pas compris, peux-tu répéter ?"
