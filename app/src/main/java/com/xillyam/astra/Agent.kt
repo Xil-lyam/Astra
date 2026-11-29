@@ -146,7 +146,7 @@ object Agent {
             listOf("contact")))
         .put(outil("demander_chatgpt", "Pose une question à ChatGPT (savoir, explication, information) et lit sa réponse. Jamais pour un ordre comme ouvrir, allumer, écrire un message.",
             JSONObject().put("requete", p("string", "La question à poser")), listOf("requete")))
-        .put(outil("demander_claude", "Écrit la demande dans l'appli Claude et prévient quand c'est fini, sans lire la réponse. Seulement si la personne cite Claude.",
+        .put(outil("demander_claude", "Écrit la demande dans l'appli Claude et lit sa réponse à voix haute quand c'est fini. Seulement si la personne cite Claude.",
             JSONObject().put("requete", p("string", "La demande à écrire dans Claude")), listOf("requete")))
         .put(outil("envoyer_whatsapp", "Écrit un message à un contact dans WhatsApp. Seulement si la personne cite WhatsApp. Si le texte n'est pas donné, laisse message vide.",
             JSONObject().put("contact", p("string", "Nom du contact")).put("message", p("string", "Texte à envoyer, vide si non donné")),
