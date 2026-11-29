@@ -152,9 +152,30 @@ object Vision {
 }
 
 object Interprete {
-    var langue: String? = null
+    @Volatile var langue: String? = null
+    @Volatile var parleCible = false
+
+    fun locale(): Locale {
+        val l = (langue ?: "").lowercase(Locale.FRENCH)
+        return when {
+            l.startsWith("angl") -> Locale.ENGLISH
+            l.startsWith("espag") -> Locale("es")
+            l.startsWith("arabe") -> Locale("ar")
+            l.startsWith("allem") -> Locale.GERMAN
+            l.startsWith("ital") -> Locale.ITALIAN
+            l.startsWith("portu") -> Locale("pt")
+            l.startsWith("chin") -> Locale.CHINESE
+            l.startsWith("japon") -> Locale.JAPANESE
+            l.startsWith("cor") -> Locale.KOREAN
+            l.startsWith("russe") -> Locale("ru")
+            l.startsWith("turc") -> Locale("tr")
+            l.startsWith("néerl") || l.startsWith("neerl") -> Locale("nl")
+            else -> Locale.ENGLISH
+        }
+    }
 
     fun regler(l: String, arreter: Boolean): String {
+        parleCible = false
         if (arreter) {
             langue = null
             return "Traduction arrêtée."
@@ -170,21 +191,31 @@ object Interprete {
         if (t.isBlank()) return null
         val bas = t.lowercase(Locale.FRENCH)
         if (bas.contains("arrête la traduction") || bas.contains("arrete la traduction") ||
-            bas.contains("stop traduction") || bas.contains("fin de la traduction") ||
-            bas.contains("arrête l'interprète")) {
+            bas.contains("fin de la traduction") || bas.contains("arrête l'interprète")) {
             langue = null
+            parleCible = false
             return "Traduction arrêtée."
         }
         val msgs = JSONArray()
             .put(JSONObject().put("role", "system").put("content",
-                "Tu es un interprète. Si le texte est en français, traduis-le en " + l +
-                ". Sinon, traduis-le en français. Réponds uniquement avec la traduction, sans commentaire, sans markdown ni emoji."))
+                "Tu es un interprète entre le français et " + l + ". " +
+                "Si le texte est en français, traduis-le en " + l + " et commence ta réponse par CIBLE: . " +
+                "Sinon, traduis-le en français et commence ta réponse par FR: . " +
+                "Après ce préfixe, écris uniquement la traduction, sans commentaire, sans markdown ni emoji."))
             .put(JSONObject().put("role", "user").put("content", t))
         val corps = JSONObject().put("model", "openai/gpt-oss-20b").put("messages", msgs)
             .put("temperature", 0.2).put("reasoning_effort", "low")
         val (code, rep) = VisionHttp.post(cle, corps)
+        parleCible = false
         if (code != 200) return "Je n'ai pas pu traduire."
-        val r = VisionHttp.texte(rep)
+        var r = VisionHttp.texte(rep)
+        if (r.isBlank()) return "Je n'ai pas pu traduire."
+        if (r.startsWith("CIBLE:", ignoreCase = true)) {
+            parleCible = true
+            r = r.substring(6).trim()
+        } else if (r.startsWith("FR:", ignoreCase = true)) {
+            r = r.substring(3).trim()
+        }
         return if (r.isBlank()) "Je n'ai pas pu traduire." else r
     }
 }

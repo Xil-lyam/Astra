@@ -118,6 +118,8 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         if (!ttsPret || t.isBlank()) return
         debutParle = System.currentTimeMillis()
         parle = true
+        tts?.setLanguage(if (Interprete.parleCible) Interprete.locale() else Locale.FRENCH)
+        Interprete.parleCible = false
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "astra")
     }
 
@@ -398,10 +400,10 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             corps.write(("--" + limite + "\r\nContent-Disposition: form-data; name=\"" + nom + "\"\r\n\r\n" + valeur + "\r\n").toByteArray())
         }
         champ("model", "whisper-large-v3")
-        champ("language", "fr")
+        if (Interprete.langue == null) champ("language", "fr")
         champ("temperature", "0")
         champ("response_format", "verbose_json")
-        champ("prompt", Vocab.prompt(this))
+        if (Interprete.langue == null) champ("prompt", Vocab.prompt(this))
         corps.write(("--" + limite + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n").toByteArray())
         corps.write(wav(pcm))
         corps.write(("\r\n--" + limite + "--\r\n").toByteArray())

@@ -170,13 +170,14 @@ object MusiqueFenetres {
         val w = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         wm = w
         val dm = c.resources.displayMetrics
+        val prefs = c.getSharedPreferences("astra", Context.MODE_PRIVATE)
 
         val fond = GradientDrawable().apply {
             setColor(0xF006152B.toInt())
             cornerRadius = dp(c, 18).toFloat()
             setStroke(dp(c, 2), 0xFF38BDFF.toInt())
         }
-        val r = LinearLayout(c).apply {
+        val r = ZoomBox(c).apply {
             orientation = LinearLayout.VERTICAL
             background = fond
             setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 10))
@@ -224,7 +225,7 @@ object MusiqueFenetres {
         val lc = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         val sv = ScrollView(c).apply {
             addView(lc)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(c, 190))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, prefs.getInt("mf_h", dp(c, 190)))
         }
 
         r.addView(entete)
@@ -232,7 +233,7 @@ object MusiqueFenetres {
         r.addView(sv)
 
         val p = WindowManager.LayoutParams(
-            (dm.widthPixels * 0.82f).toInt(),
+            prefs.getInt("mf_w", (dm.widthPixels * 0.82f).toInt()),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -242,6 +243,21 @@ object MusiqueFenetres {
         p.y = dp(c, 120)
         params = p
 
+        var zw0 = 0
+        var zh0 = 0
+        r.onPinchStart = {
+            zw0 = p.width
+            zh0 = sv.layoutParams.height
+        }
+        r.onPinch = { rx, ry ->
+            p.width = (zw0 * rx).toInt().coerceIn(dp(c, 180), dm.widthPixels)
+            sv.layoutParams.height = (zh0 * ry).toInt().coerceIn(dp(c, 60), (dm.heightPixels * 0.8f).toInt())
+            sv.requestLayout()
+            try { wm?.updateViewLayout(racine, p) } catch (ex: Exception) { }
+        }
+        r.onPinchEnd = {
+            prefs.edit().putInt("mf_w", p.width).putInt("mf_h", sv.layoutParams.height).apply()
+        }
         w.addView(r, p)
         racine = r
         titre = t

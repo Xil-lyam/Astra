@@ -128,7 +128,7 @@ class MainActivity : Activity() {
     }
 
     private fun creerCarte(c: Cartes.Carte, rang: Int): LinearLayout {
-        val card = LinearLayout(this)
+        val card = ZoomBox(this)
         card.orientation = LinearLayout.VERTICAL
         card.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -186,6 +186,21 @@ class MainActivity : Activity() {
         card.addView(entete)
         card.addView(texte, LinearLayout.LayoutParams(-1, -2))
         card.tag = -1
+        var zcw = 0
+        var zch = 0
+        card.onPinchStart = {
+            zcw = card.width
+            zch = texte.height
+        }
+        card.onPinch = { rx, ry ->
+            val lpc = card.layoutParams
+            lpc.width = (zcw * rx).toInt().coerceIn(dp(160), resources.displayMetrics.widthPixels)
+            card.layoutParams = lpc
+            texte.maxLines = Int.MAX_VALUE
+            val lpt = texte.layoutParams
+            lpt.height = (zch * ry).toInt().coerceIn(dp(50), dp(600))
+            texte.layoutParams = lpt
+        }
         card.translationX = dp(30 + rang * 16).toFloat()
         card.translationY = dp(180 + rang * 34).toFloat()
         apparition(card)
@@ -286,7 +301,7 @@ class MainActivity : Activity() {
     }
 
     private fun cartePhoto(id: Long): LinearLayout {
-        val card = LinearLayout(this)
+        val card = ZoomBox(this)
         card.orientation = LinearLayout.VERTICAL
         card.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -332,6 +347,18 @@ class MainActivity : Activity() {
         lp.setMargins(dp(8), 0, dp(8), dp(10))
         card.addView(entete)
         card.addView(img, lp)
+        var ziw = 0
+        var zih = 0
+        card.onPinchStart = {
+            ziw = img.width
+            zih = img.height
+        }
+        card.onPinch = { rx, ry ->
+            val lpi = img.layoutParams
+            lpi.width = (ziw * rx).toInt().coerceIn(dp(100), resources.displayMetrics.widthPixels)
+            lpi.height = (zih * ry).toInt().coerceIn(dp(100), dp(700))
+            img.layoutParams = lpi
+        }
         Thread {
             val b = Photos.miniature(this, id, 640)
             if (b != null) runOnUiThread { img.setImageBitmap(b) }
