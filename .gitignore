@@ -9,3 +9,7 @@ backup_animations/
 backup_cerveau/
 backup_cles/
 backup_photo/
+.gradle/
+backup_*/
+*.bak_*
+patch_*.py

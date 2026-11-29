@@ -76,12 +76,7 @@ object RootControl {
             // Enregistrer le code : "retiens mon code 1234"
             ("code" in t) && listOf("retiens", "enregistre", "mémorise", "memorise").any { it in t } -> {
                 val chiffres = t.filter { it.isDigit() }
-                if (chiffres.length in 4..8) {
-                    CodeStore.save(ctx, chiffres)
-                    "Code enregistré. Pense à vider le journal."
-                } else {
-                    "Je n'ai pas compris le code. Redis-le en chiffres, entre 4 et 8."
-                }
+                "Pour ta sécurité, je ne retiens pas ton code à la voix. Tape-le dans les paramètres, au champ code PIN de l'écran."
             }
             "oublie" in t && "code" in t -> {
                 CodeStore.clear(ctx)

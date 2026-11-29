@@ -91,7 +91,7 @@ object Vision {
 
     fun scanner(ctx: Context, action: String, langue: String, source: String, camera: String): String {
         val prefs = ctx.getSharedPreferences("astra", Context.MODE_PRIVATE)
-        val cle = prefs.getString("cle", "") ?: ""
+        val cle = (prefs.getString("cle", "") ?: "").trim().ifEmpty { BuildConfig.GROQ_KEY }
         if (cle.isBlank()) return "Ma clé Groq est absente."
 
         var depuis = System.currentTimeMillis() / 1000 - 1

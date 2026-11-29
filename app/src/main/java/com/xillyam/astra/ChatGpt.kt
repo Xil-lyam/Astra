@@ -53,7 +53,7 @@ object ChatGpt {
     }
 
     private fun reformuler(ctx: Context, brut: String): String {
-        val cle = ctx.getSharedPreferences("astra", Context.MODE_PRIVATE).getString("cle", "")?.trim() ?: ""
+        val cle = (ctx.getSharedPreferences("astra", Context.MODE_PRIVATE).getString("cle", "")?.trim() ?: "").ifEmpty { BuildConfig.GROQ_KEY }
         val msgs = JSONArray()
             .put(JSONObject().put("role", "system").put("content",
                 "Tu reformules une réponse pour qu'elle soit dite à voix haute, en français : 2 phrases courtes maximum, sans markdown, sans emoji, sans liste. Garde le sens exact."))
