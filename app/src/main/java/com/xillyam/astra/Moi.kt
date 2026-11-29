@@ -400,6 +400,53 @@ object Moi {
     }
 
 
+    private val PLUS_W = setOf("plus", "monte", "augmente", "encore", "davantage", "haut", "fort")
+    private val MOINS_W = setOf("moins", "baisse", "diminue", "reduis", "bas", "doucement", "faible")
+    private val OK_W = setOf("un", "peu", "tout", "petit", "legerement", "beaucoup", "tres", "pas", "autant", "le", "ca", "cela", "aussi")
+
+    /** "un peu plus", "baisse un peu", "encore" : agit sur le dernier volume ou la derniere luminosite. */
+    private fun ajuster(ctx: Context, t: List<String>): String? {
+        val x = dernier ?: return null
+        if (System.currentTimeMillis() - dernierT > 300000L) return null
+        if (t.size > 6) return null
+        if (!t.all { it in PLUS_W || it in MOINS_W || it in OK_W }) return null
+        val plus = t.any { it in PLUS_W }
+        val moins = t.any { it in MOINS_W }
+        if (plus == moins) return null
+        val o = JSONObject(x.second.toString())
+        val nom = x.first
+        if (nom == "volume_reglage") {
+            o.put("action", if (plus) "monter" else "baisser")
+            if (!o.has("flux")) o.put("flux", "musique")
+            o.remove("pourcent")
+        } else if (nom == "luminosite") {
+            o.put("action", if (plus) "plus" else "moins")
+            o.remove("pourcent")
+        } else return null
+        return Agent.faire(ctx, nom, o)
+    }
+
+    @Volatile private var dernierSocial: Pair<String, JSONObject>? = null
+    @Volatile private var dernierSocialT = 0L
+    private val SOCIAL_CTX = setOf("envoyer_sms", "envoyer_whatsapp", "envoyer_message", "appeler")
+
+    /** "pareil pour Karim", "et pour Karim", "et a Karim" : meme ordre, autre contact (appel : oui requis). */
+    private fun pareilPour(ctx: Context, t: List<String>): String? {
+        val x = dernierSocial ?: return null
+        if (System.currentTimeMillis() - dernierSocialT > 600000L) return null
+        if (t[0] !in setOf("pareil", "idem", "meme", "et")) return null
+        val i = t.indexOfFirst { it == "pour" || it == "a" || it == "au" }
+        if (i < 1 || i > 2 || t.size < i + 2 || t.size > i + 4) return null
+        val c = resolu(ctx, contactDe(t.drop(i + 1)))
+        val interdits = setOf("quelle", "quel", "quels", "combien", "comment", "pourquoi", "quoi", "qui", "ou", "quand", "cette", "ce", "ca")
+        if (c.isEmpty() || c.split(" ").any { it in interdits }) return null
+        val o = JSONObject(x.second.toString()).put("contact", c)
+        if (x.first == "appeler") o.put("numero", "")
+        val rep = Agent.faire(ctx, x.first, o)
+        if (x.first == "appeler" && rep.contains("Dis oui pour confirmer")) Direct.attendreOui()
+        return rep
+    }
+
     private val REFAIRE = setOf(
         "refais ca", "refais le", "refais pareil", "recommence", "encore", "encore une fois",
         "pareil", "une autre fois", "remets ca", "fais le encore", "fais encore"
@@ -414,6 +461,7 @@ object Moi {
 
     /** Appele par Agent.faire : retient la derniere action pour "refais ca". */
     fun noter(nom: String, a: JSONObject) {
+        if (nom in SOCIAL_CTX) { dernierSocial = Pair(nom, JSONObject(a.toString())); dernierSocialT = System.currentTimeMillis() }
         if (nom in PAS_REFAIRE) return
         dernier = Pair(nom, JSONObject(a.toString()))
         dernierT = System.currentTimeMillis()
@@ -481,10 +529,12 @@ object Moi {
                     return "D'accord, j'annule."
             }
         }
-        val t = tokens(texte)
-        if (t.isEmpty() || t.size > 14) return null
+        val t = Causerie.reecrire(tokens(texte))
+        if (t.isEmpty() || t.size > 30) return null
+        ajuster(ctx, t)?.let { return it }
+        pareilPour(ctx, t)?.let { return it }
         if (t.joinToString(" ") in REFAIRE) return refaire(ctx)
-        val choix = social(ctx, texte, t) ?: decider(ctx, t) ?: return moyen(t)
+        val choix = social(ctx, texte, t) ?: decider(ctx, t) ?: return (moyen(t) ?: Causerie.parler(ctx, texte, t))
         if (interdit(ctx, Normaliser.nettoyer(texte), choix.first)) return null
         val rep = Agent.faire(ctx, choix.first, choix.second)
         if (choix.first == "appeler" && rep.contains("Dis oui pour confirmer")) Direct.attendreOui()
