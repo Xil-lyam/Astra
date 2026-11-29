@@ -91,7 +91,7 @@ object Agent {
         "Pour savoir quelles musiques sont sur le téléphone ou si un artiste y est, appelle musique_bibliotheque (avec filtre pour un artiste ou un titre) avant de dire qu'une musique manque. " +
         "Comprends l'intention de la personne plutôt que ses mots exacts : elle parle vite, de façon familière, avec des erreurs de reconnaissance vocale et des phrases coupées. Déduis ce qu'elle veut à partir de ce qu'elle dit et de la conversation récente, et agis dès que c'est raisonnablement clair, même si la phrase ne ressemble à aucune consigne. Si un message n'est qu'un fragment sans sens (un mot isolé, un bout de phrase), ne pose pas de question : réponds en quelques mots ou continue ce que tu faisais. Ne demande une précision que si te tromper aurait un vrai risque (envoyer un message ou appeler la mauvaise personne, supprimer quelque chose). Pour la musique, la lampe, les applis ou une question simple, choisis directement l'option la plus probable au lieu de poser une question. Ces règles passent avant les consignes de prudence plus haut quand l'action est sans risque. " +
         "Pour régler la luminosité de l'écran, appelle luminosite. Pour monter, baisser, couper ou remettre le volume (musique, sonnerie, alarme), appelle volume_reglage. Pour activer ou couper le Wi-Fi ou le Bluetooth, appelle wifi_bluetooth. Pour lire un texte, traduire un texte ou décrire ce que voit la caméra, appelle scanner_camera. Pour traduire en direct une conversation, appelle traduction_live avec la langue (arreter vaut true pour finir). " +
-        "Pour retirer un titre de la liste d'attente de la musique, appelle musique_retirer (numero ou titre ; sans précision, le titre en cours). Quand une fenêtre de choix propose plusieurs morceaux et que la personne dit lequel (le premier, le deuxième, numéro 3), appelle musique_choisir. Pour changer la transparence des fenêtres, appelle transparence_fenetres. " +
+        "Pour retirer un titre de la liste d'attente de la musique, appelle musique_retirer (numero ou titre ; sans précision, le titre en cours). Pour enlever les titres en double de la liste (« enlève les doublons »), appelle musique_doublons. Quand une fenêtre de choix propose plusieurs morceaux et que la personne dit lequel (le premier, le deuxième, numéro 3), appelle musique_choisir. Pour changer la transparence des fenêtres, appelle transparence_fenetres. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -196,6 +196,9 @@ object Agent {
         .put(outil("musique_retirer", "Retire un titre de la liste d'attente de la musique. numero (position dans la liste) ou titre ; sans précision, retire le titre en cours.",
             JSONObject().put("numero", p("integer", "Position du titre dans la liste, 0 si non donnée")).put("titre", p("string", "Titre à retirer, vide si numéro donné")),
             emptyList()))
+        .put(outil("musique_doublons", "Retire de la liste d'attente de la musique les titres en double (même titre et même artiste) et garde un seul exemplaire de chacun.",
+            JSONObject().put("confirmer", p("boolean", "Toujours true")),
+            emptyList()))
         .put(outil("musique_choisir", "Choisit un morceau dans la fenêtre de choix quand plusieurs morceaux correspondent à la demande (le premier, le deuxième, numéro 3...).",
             JSONObject().put("numero", p("integer", "Numéro du morceau dans la fenêtre de choix")), listOf("numero")))
         .put(outil("transparence_fenetres", "Règle la transparence des fenêtres flottantes d'Astra.",
@@ -251,6 +254,7 @@ object Agent {
     private fun faire(ctx: Context, nom: String, a: JSONObject): String {
         when (nom) {
             "musique_retirer" -> return Musique.retirerJson(ctx, a)
+            "musique_doublons" -> return Musique.retirerDoublons()
             "musique_choisir" -> return Musique.choisirNumero(ctx, a.optInt("numero", 0))
             "transparence_fenetres" -> return Transparence.regler(ctx, a.optInt("pourcent", 70) / 100f)
             "luminosite" -> return Systeme.luminosite(ctx, a.optString("action", "regler"), a.optInt("pourcent", 50))

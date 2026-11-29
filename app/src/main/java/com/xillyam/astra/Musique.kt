@@ -541,15 +541,54 @@ object Musique {
             val num = a.optInt("numero", 0)
             val titre = a.optString("titre", "").trim()
             val i = if (num in 1..liste.size) num - 1 else if (titre.isNotEmpty()) dansListe(titre) else courant
-            if (i < 0 || i >= liste.size) return "Je ne trouve pas " + titre + " dans la liste."
+            if (titre.isEmpty() && num !in 1..liste.size && courant < 0) return "Aucun titre en cours : dis-moi le numéro ou le nom du titre à retirer."
+            if (i < 0 || i >= liste.size) return "Je ne trouve pas " + (if (titre.isEmpty()) "ce titre" else titre) + " dans la liste."
             return retirerIndex(i)
         }
+    }
+
+    // Garde un seul exemplaire de chaque titre (meme titre + meme artiste). Le titre en cours est toujours garde.
+    @Synchronized
+    fun retirerDoublons(): String {
+        if (liste.size < 2) return "Il n'y a pas de doublons dans la liste."
+        val l = liste.toList()
+        val garde = HashMap<String, Int>()
+        for (i in l.indices) {
+            val p = l[i]
+            val k = (if (p.titreNet.isEmpty()) p.id.toString() else p.titreNet) + "|" + AstraAccess.norm(p.artiste)
+            val deja = garde[k]
+            if (deja == null || i == courant) garde[k] = i
+        }
+        val aGarder = garde.values.toHashSet()
+        val retires = ArrayList<String>()
+        var nouveauCourant = -1
+        var pos = 0
+        for (i in l.indices) {
+            if (i in aGarder) {
+                if (i == courant) nouveauCourant = pos
+                pos++
+            } else {
+                retires.add(l[i].nom())
+            }
+        }
+        if (retires.isEmpty()) return "Il n'y a pas de doublons dans la liste."
+        for (i in l.indices.reversed()) {
+            if (i !in aGarder) liste.removeAt(i)
+        }
+        courant = if (courant >= 0) nouveauCourant else -1
+        version++
+        val n = retires.size
+        val noms = retires.distinct()
+        return "J'ai retiré " + n + (if (n > 1) " doublons" else " doublon") + " : " +
+            noms.take(3).joinToString(", ") + (if (noms.size > 3) "..." else "") +
+            ". Il reste " + liste.size + (if (liste.size > 1) " titres." else " titre.")
     }
 
     fun controleJson(ctx: Context, a: JSONObject): String {
         ctxApp = ctx.applicationContext
         val act = AstraAccess.norm(a.optString("action", "").replace('_', ' '))
         val s = a.optInt("secondes", -1)
+        if (act.startsWith("doubl")) return retirerDoublons()
         if (act.startsWith("pause")) return mettrePause()
         if (act.startsWith("lecture") || act.startsWith("play") || act.startsWith("reprend")) return reprendre()
         if (act.startsWith("suiv")) return suivant()

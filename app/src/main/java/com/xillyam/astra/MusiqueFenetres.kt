@@ -103,6 +103,7 @@ object MusiqueFenetres {
     private var params: WindowManager.LayoutParams? = null
     private var tailleListe = -1
     private var indexAffiche = -2
+    private var versionAffichee = -1
     private var permissionDemandee = false
     private var ctxApp: Context? = null
 
@@ -275,9 +276,10 @@ object MusiqueFenetres {
         boutonLecture?.regler(if (Musique.joue()) I_PAUSE else I_LECTURE)
         val noms = Musique.titresListe()
         val cur = Musique.courantIndex()
-        if (noms.size != tailleListe || cur != indexAffiche) {
+        if (noms.size != tailleListe || cur != indexAffiche || Musique.version != versionAffichee) {
             tailleListe = noms.size
             indexAffiche = cur
+            versionAffichee = Musique.version
             val lc = conteneurListe ?: return
             lc.removeAllViews()
             noms.forEachIndexed { i, n ->
