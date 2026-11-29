@@ -279,6 +279,110 @@ object Lexique {
         return null
     }
 
+    // ---------- ordres enchaines et changements relatifs ----------
+
+    private val VERBES = setOf("allume", "eteins", "coupe", "monte", "baisse", "ouvre", "lance", "joue", "mets",
+        "prends", "fais", "filme", "active", "desactive", "augmente", "diminue", "reduis", "remets", "cherche",
+        "regle", "passe", "ferme", "affiche", "montre", "reprends", "continue", "arrete", "stop")
+    private val PARTAGE = setOf("monte", "baisse", "augmente", "diminue", "coupe", "allume", "eteins", "active", "desactive", "reduis")
+    private val CIBLES = setOf("volume", "luminosite", "lampe", "torche", "wifi", "bluetooth", "musique", "photo",
+        "selfie", "capture", "minuteur", "alarme", "video")
+    private val PAS_COMPOSER = setOf("envoie", "envoyer", "ecris", "ecrire", "sms", "texto", "appelle", "appeler",
+        "dis", "lis", "lire", "telephone", "contacte", "reponds", "message", "messages")
+
+    /** "allume la lampe puis monte le volume", "baisse le volume et la luminosite" : plusieurs ordres a la suite. */
+    fun composer(ctx: Context, t: List<String>): String? {
+        if (t.size < 3 || t.size > 24) return null
+        if (t.any { it in PAS_COMPOSER }) return null
+        var parts = ArrayList<List<String>>()
+        var cur = ArrayList<String>()
+        var i = 0
+        while (i < t.size) {
+            val w = t[i]
+            val suiv = if (i + 1 < t.size) t[i + 1] else ""
+            if (w == "et" && (suiv == "puis" || suiv == "ensuite")) { i++; continue }
+            val coupe = cur.isNotEmpty() && (w == "puis" || w == "ensuite" || (w == "et" && suiv in VERBES))
+            if (coupe) {
+                parts.add(cur)
+                cur = ArrayList<String>()
+            } else cur.add(w)
+            i++
+        }
+        if (cur.isNotEmpty()) parts.add(cur)
+        if (parts.size < 2) {
+            // verbe partage : "baisse le volume et la luminosite"
+            val idx = t.indexOf("et")
+            if (idx > 0 && t[0] in PARTAGE && t.subList(0, idx).any { it in CIBLES } &&
+                t.subList(idx + 1, t.size).any { it in CIBLES }) {
+                parts = ArrayList<List<String>>()
+                parts.add(t.subList(0, idx))
+                parts.add(listOf(t[0]) + t.subList(idx + 1, t.size))
+            }
+        }
+        if (parts.size < 2 || parts.size > 4) return null
+        for (p in parts) if (p.isEmpty() || (p[0] !in VERBES && p.none { it in CIBLES })) return null
+        val reps = ArrayList<String>()
+        for (p in parts) {
+            val r = Moi.traiter(ctx, p.joinToString(" "))
+            if (r == null) {
+                if (reps.isEmpty()) return null
+                reps.add("Je n'ai pas compris : " + p.joinToString(" ") + ".")
+                break
+            }
+            reps.add(r)
+        }
+        return reps.joinToString(" ")
+    }
+
+    private val NB = mapOf("zero" to 0, "un" to 1, "deux" to 2, "trois" to 3, "quatre" to 4, "cinq" to 5,
+        "six" to 6, "sept" to 7, "huit" to 8, "neuf" to 9, "dix" to 10, "onze" to 11, "douze" to 12,
+        "treize" to 13, "quatorze" to 14, "quinze" to 15, "seize" to 16, "vingt" to 20, "trente" to 30,
+        "quarante" to 40, "cinquante" to 50, "soixante" to 60)
+
+    private fun nombreApres(t: List<String>, d: Int): Int? {
+        var total = 0
+        var vu = false
+        var i = d
+        while (i < t.size) {
+            val w = t[i]
+            val v = w.toIntOrNull()
+            if (v != null) { total += v; vu = true }
+            else if (NB[w] != null) { total += NB[w]!!; vu = true }
+            else if (w == "et" && vu) { }
+            else break
+            i++
+        }
+        return if (vu) total else null
+    }
+
+    /** "monte le volume de vingt", "baisse la luminosite de dix pour cent" : changement par rapport a maintenant. */
+    fun relatif(ctx: Context, t: List<String>): String? {
+        val i = t.indexOf("de")
+        if (i < 1) return null
+        val n = nombreApres(t, i + 1) ?: return null
+        val haut = t.any { it == "monte" || it == "augmente" || it == "plus" }
+        val bas = t.any { it == "baisse" || it == "diminue" || it == "reduis" || it == "moins" }
+        if (haut == bas) return null
+        val signe = if (haut) 1 else -1
+        if (t.contains("volume")) {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            val mx = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            val cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            if (mx <= 0) return null
+            val pct = (cur * 100 / mx + signe * n).coerceIn(0, 100)
+            return Agent.faire(ctx, "volume_reglage",
+                JSONObject().put("flux", "musique").put("action", "niveau").put("pourcent", pct))
+        }
+        if (t.contains("luminosite")) {
+            val cur = try {
+                android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128)
+            } catch (e: Exception) { 128 }
+            val pct = (cur * 100 / 255 + signe * n).coerceIn(1, 100)
+            return Agent.faire(ctx, "luminosite", JSONObject().put("action", "regler").put("pourcent", pct))
+        }
+        return null
+    }
+
     // ---------- dialogue ----------
 
     /** Derniere chance avant l'IA en ligne : suites de conversation, avis, voeux, aide sur l'apprentissage. */
@@ -326,6 +430,25 @@ object Lexique {
             val na = section(ctx, "alias").length()
             val debut = if (p.isNotEmpty()) "Tu t'appelles " + p + ". " else "Je ne connais pas encore ton prénom. "
             return debut + "J'ai retenu " + nf + " faits et " + na + " expressions."
+        }
+
+        // que viens-tu de faire ?
+        if (n <= 8 && a("^(?:qu est ce que tu viens de faire|tu as fait quoi|pourquoi tu as fait ca|pourquoi t as fait ca|qu est ce que t as fait)$")) {
+            val act = Moi.derniereAction() ?: return "Je n'ai rien fait récemment."
+            val nom = when (act) {
+                "lampe" -> "la lampe"
+                "volume_reglage" -> "le réglage du volume"
+                "luminosite" -> "le réglage de la luminosité"
+                "wifi_bluetooth" -> "le Wi-Fi ou le Bluetooth"
+                "minuteur" -> "le minuteur"
+                "alarme" -> "l'alarme"
+                "prendre_photo" -> "l'appareil photo"
+                "capture_ecran" -> "la capture d'écran"
+                "ouvrir_appli" -> "l'ouverture d'une appli"
+                else -> act.replace("_", " ")
+            }
+            val avant = if (hist.size >= 2) " parce que tu as dit « " + hist[hist.size - 2] + " »" else ""
+            return "J'ai utilisé " + nom + avant + "."
         }
 
         // sens d'un mot appris, et aide sur l'apprentissage

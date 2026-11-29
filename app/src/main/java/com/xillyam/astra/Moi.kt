@@ -447,6 +447,52 @@ object Moi {
         return rep
     }
 
+    private val ANNULE_W = setOf("annule ca", "annule", "defais ca", "defais", "reviens en arriere",
+        "remets comme avant", "remets comme c etait", "inverse", "inverse ca", "fais l inverse", "l inverse")
+
+    fun derniereAction(): String? {
+        val d = dernier ?: return null
+        if (System.currentTimeMillis() - dernierT > 600000L) return null
+        return d.first
+    }
+
+    /** "annule ca" : fait l'inverse de la derniere action simple (lampe, volume, luminosite, wifi, musique, fenetres). */
+    private fun inverser(ctx: Context): String? {
+        val x = dernier ?: return null
+        if (System.currentTimeMillis() - dernierT > 300000L) return null
+        val o = JSONObject(x.second.toString())
+        val act = o.optString("action")
+        when (x.first) {
+            "lampe", "wifi_bluetooth" -> o.put("allumer", !o.optBoolean("allumer", true))
+            "volume_reglage" -> o.put("action", when (act) {
+                "monter" -> "baisser"
+                "baisser" -> "monter"
+                "couper" -> "remettre"
+                "remettre" -> "couper"
+                else -> return null
+            })
+            "luminosite" -> o.put("action", when (act) {
+                "plus" -> "moins"
+                "moins" -> "plus"
+                else -> return null
+            })
+            "fenetres_taille" -> o.put("action", when (act) {
+                "reduire" -> "agrandir"
+                "agrandir" -> "reduire"
+                else -> return null
+            })
+            "musique_controle" -> o.put("action", when (act) {
+                "pause" -> "lecture"
+                "lecture" -> "pause"
+                "suivant" -> "precedent"
+                "precedent" -> "suivant"
+                else -> return null
+            })
+            else -> return null
+        }
+        return Agent.faire(ctx, x.first, o)
+    }
+
     private val REFAIRE = setOf(
         "refais ca", "refais le", "refais pareil", "recommence", "encore", "encore une fois",
         "pareil", "une autre fois", "remets ca", "fais le encore", "fais encore"
@@ -534,6 +580,9 @@ object Moi {
         Lexique.noterDit(tokens(texte))
         val t = Causerie.reecrire(tokens(texteA))
         if (t.isEmpty() || t.size > 30) return null
+        Lexique.composer(ctx, t)?.let { return it }
+        Lexique.relatif(ctx, t)?.let { return it }
+        if (t.joinToString(" ") in ANNULE_W) inverser(ctx)?.let { return it }
         if (Lexique.estEncore(t) && Causerie.quand() > dernierT) Causerie.encore()?.let { return it }
         ajuster(ctx, t)?.let { return it }
         pareilPour(ctx, t)?.let { return it }
