@@ -8,6 +8,8 @@ object ClaudeAppli {
     @Volatile var enCours = false
     @Volatile var debutTache = 0L
     @Volatile var question = ""
+    @Volatile var attente = ""
+    @Volatile var lireAuto = false
 
     private fun versAstra(ctx: Context) {
         val b = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
@@ -17,7 +19,7 @@ object ClaudeAppli {
 
     fun demarrer(ctx: Context, demande: String): String {
         if (demande.isBlank()) return "Que dois-je écrire dans Claude ?"
-        if (ChatGpt.occupe) return "Je suis déjà en train d'écrire dans une appli."
+        if (ChatGpt.occupe) { attente = demande.trim(); return "D'accord, je l'écris dans Claude dès que ChatGPT a fini." }
         if (enCours && System.currentTimeMillis() - debutTache < 90000) return "Claude travaille déjà sur une tâche."
         val acc = AstraAccess.instance
             ?: return "Il faut activer l'accessibilité d'Astra dans les paramètres."
@@ -33,14 +35,14 @@ object ClaudeAppli {
             debutTache = System.currentTimeMillis()
             try {
                 acc.envoyerClaude(q)
-                enCours = true
+                enCours = true; if (lireAuto) { lireAuto = false; rep = attendreEtLire(ctx) }
             } catch (e: IllegalStateException) {
                 rep = e.message ?: "Je n'ai pas pu écrire dans Claude."
             } catch (e: Exception) {
                 Journal.ajouter("[claude] " + e.javaClass.simpleName)
                 rep = "Je n'ai pas pu écrire dans Claude."
             }
-            try { versAstra(ctx) } catch (e: Exception) { }
+            try { versAstra(ctx) } catch (e: Exception) { }; val qg = ChatGpt.attente; if (qg.isNotEmpty()) { ChatGpt.attente = ""; ChatGpt.occupe = false; AstraService.voix?.invoke(rep); ChatGpt.demarrer(ctx, qg); return@Thread }
             ChatGpt.occupe = false
             AstraService.voix?.invoke(rep)
         }.start()
@@ -52,6 +54,15 @@ object ClaudeAppli {
         val c = t.take(350)
         val p = c.lastIndexOf('.')
         return if (p > 100) c.substring(0, p + 1) else c
+    }
+
+    private fun attendreEtLire(ctx: Context): String {
+        for (k in 0 until 30) {
+            Thread.sleep(5000)
+            val s = try { retour(ctx) } catch (e: Exception) { "" }
+            if (s.startsWith("Réponse de Claude") || s == "Claude a fini.") return s
+        }
+        return "Claude travaille encore, demande-moi où il en est."
     }
 
     fun retour(ctx: Context): String {

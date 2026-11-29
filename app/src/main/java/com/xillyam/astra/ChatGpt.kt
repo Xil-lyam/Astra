@@ -10,10 +10,11 @@ import java.net.URL
 object ChatGpt {
     private const val PAQUET = "com.openai.chatgpt"
     @Volatile var occupe = false
+    @Volatile var attente = ""
 
     fun demarrer(ctx: Context, question: String): String {
         if (question.isBlank()) return "Que dois-je demander à ChatGPT ?"
-        if (occupe) return "Je suis déjà en train de demander à ChatGPT."
+        if (occupe) { attente = question.trim(); return "D'accord, je le demande à ChatGPT dès que j'ai fini." }
         val acc = AstraAccess.instance
             ?: return "Il faut activer l'accessibilité d'Astra dans les paramètres."
         val i = ctx.packageManager.getLaunchIntentForPackage(PAQUET)
@@ -42,6 +43,8 @@ object ChatGpt {
             } catch (e: Exception) { }
             occupe = false
             AstraService.voix?.invoke((rep + " " + suite).trim())
+            val q2 = ClaudeAppli.attente
+            if (q2.isNotEmpty()) { ClaudeAppli.attente = ""; ClaudeAppli.lireAuto = true; ClaudeAppli.demarrer(ctx, q2) }
         }.start()
         return "Je demande à ChatGPT."
     }
