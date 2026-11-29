@@ -208,7 +208,7 @@ object Cerveau {
             val r = envoyer(c, corps, connexion, lecture)
             if (r.code == 200 && reponseUtile(r.rep)) {
                 if (echecs > 0) Journal.ajouter("Cerveau : " + c.fournisseur + " " + c.modele)
-                return Resultat(200, r.rep, c.fournisseur + " " + c.modele)
+                bloque = false; return Resultat(200, r.rep, c.fournisseur + " " + c.modele)
             }
             echecs++
             dernierCode = if (r.code == 200) 502 else r.code
@@ -240,9 +240,9 @@ object Cerveau {
         }
         if (dernierCode == -1) {
             // Tout etait en pause : on redonne le dernier code connu.
-            return Resultat(dernierCodeVu, "", "")
+            bloque = true; return Resultat(dernierCodeVu, "", "")
         }
         dernierCodeVu = dernierCode
-        return Resultat(dernierCode, derniereRep, "")
+        bloque = (dernierCode == 429); return Resultat(dernierCode, derniereRep, "")
     }
 }
