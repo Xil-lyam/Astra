@@ -329,8 +329,8 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             }
         }
         val localSeul = loc.isNotBlank() && Messagerie.etape == 0 && Interprete.langue == null &&
-            loc.trim().split(Regex("\\s+")).size <= 10
-        val brut = if (localSeul) loc else try { transcrire(pcm) } catch (e: Exception) { "" }
+            (Mode.eco(this) || loc.trim().split(Regex("\\s+")).size <= 10)
+        val brut = if (localSeul) loc else if (Mode.eco(this)) loc else try { transcrire(pcm) } catch (e: Exception) { "" }
         val secours = if (brut.isBlank() && !localSeul) (try { Local.texte(pcm) ?: "" } catch (e: Exception) { "" }) else ""
         if (secours.isNotBlank()) Journal.ajouter("(Whisper indisponible, écoute locale)")
         val texte = (if (secours.isNotBlank()) secours else brut).trim()
@@ -428,6 +428,14 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         Etat.reflechit = true
         ordreAgent = ""
         val reponse = try { Agent.executer(this, cle(), texte, localSeul) } finally { Etat.reflechit = false }
+        if (reponse == Agent.PAS_LOCAL && Mode.eco(this)) {
+            val m = "Je suis en mode économie, je ne peux pas faire ça sans internet. Dis mode plein puissance."
+            Journal.ajouter("Toi : " + texte)
+            Journal.ajouter("Astra : " + m)
+            dernier = System.currentTimeMillis()
+            parler(m)
+            return
+        }
         if (reponse == Agent.PAS_LOCAL) {
             traiter(pcm, true)
             return
