@@ -345,11 +345,18 @@ object Agent {
     }
 
     fun executer(ctx: Context, cle: String, texte: String): String {
+        Interprete.traiter(cle, texte)?.let { return it }
         val dmRoot = ctx.resources.displayMetrics
         val repRoot = try { RootControl.traiter(ctx, texte, dmRoot.widthPixels, dmRoot.heightPixels) } catch (e: Exception) { null }
         if (repRoot != null) {
             Journal.ajouter("[root] " + repRoot)
             return repRoot
+        }
+        // Code d'ecran dit a voix haute : on ne l'envoie jamais a l'IA.
+        if (Regex("(mot de passe|code|pin)", RegexOption.IGNORE_CASE).containsMatchIn(texte) &&
+            Regex("(écran|ecran|téléphone|telephone|déverrouill|deverrouill)", RegexOption.IGNORE_CASE).containsMatchIn(texte) &&
+            Regex("(c'est|c est|retiens|retenir|enregistre|mémorise|memorise|souviens|note)", RegexOption.IGNORE_CASE).containsMatchIn(texte)) {
+            return "Pour ta sécurité, je ne retiens pas ton code à la voix. Tape-le dans les paramètres, au champ code PIN de l'écran."
         }
         LireMessages.lu = false
         val msgs = JSONArray()

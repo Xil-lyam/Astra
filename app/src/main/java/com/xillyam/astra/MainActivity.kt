@@ -724,6 +724,40 @@ class MainActivity : Activity() {
             setPadding(0, dp(24), 0, dp(6))
         }
         val curTransp = Transparence.curseur(this, false)
+        val etiqPin = TextView(this).apply {
+            text = "CODE PIN DE L'ÉCRAN"
+            textSize = 11f
+            setTextColor(Color.parseColor("#3C7A86"))
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(24), 0, dp(6))
+        }
+        val champPin = EditText(this).apply {
+            hint = if (CodeStore.get(this@MainActivity).isNullOrEmpty()) "Aucun code enregistré" else "Code enregistré (tape pour changer)"
+            setHintTextColor(Color.parseColor("#3C7A86"))
+            setTextColor(CYAN)
+            typeface = Typeface.MONOSPACE
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val btnPin = bouton("ENREGISTRER LE CODE") {
+            val v = champPin.text.toString().trim()
+            if (v.length < 4) {
+                Toast.makeText(this, "Au moins 4 chiffres", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    CodeStore.save(this, v)
+                    champPin.setText("")
+                    champPin.hint = "Code enregistré (tape pour changer)"
+                    Toast.makeText(this, "Code enregistré, chiffré sur ce téléphone", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Impossible d'enregistrer le code", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        val btnPinEff = bouton("EFFACER LE CODE") {
+            try { CodeStore.clear(this) } catch (e: Exception) { }
+            champPin.hint = "Aucun code enregistré"
+            Toast.makeText(this, "Code effacé", Toast.LENGTH_SHORT).show()
+        }
         panneau = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
@@ -746,6 +780,10 @@ class MainActivity : Activity() {
             addView(acces, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
             addView(etiqTransp)
             addView(curTransp)
+            addView(etiqPin)
+            addView(champPin)
+            addView(btnPin, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
+            addView(btnPinEff, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
             addView(etiqNoms)
             addView(noms, LinearLayout.LayoutParams(-1, dp(110)))
         }
