@@ -27,6 +27,34 @@ object Appris {
         "oublie tout ce que tu as appris", "efface ce que tu as appris", "efface tout ce que tu as appris", "reinitialise ton apprentissage"
     )
 
+    // ERREURS : phrases où Astra s'est trompée. On ne les réapprend plus avec le même outil.
+    private val ANNULER_RX = Regex("^(pas ca|ce n est pas|c est pas|tu t es trompe|c est faux|mauvais)")
+    private val CORRECTION = Regex("^(non$|non |pas ca|ce n est pas|c est pas|tu t es trompe|tu te trompes|mauvais|c est faux|j ai pas dit|je n ai pas dit|j ai jamais dit|pas du tout|c etait pas)")
+    private var derIA: String? = null
+    private var derIAT = 0L
+    private var derIAOutil: String? = null
+    private var corrigerCle: String? = null
+    private var corrigerT = 0L
+    private var cacheErr: JSONObject? = null
+
+    private fun erreurs(ctx: Context): JSONObject {
+        cacheErr?.let { return it }
+        val j = try {
+            val f = File(ctx.filesDir, "erreurs.json")
+            if (f.exists()) JSONObject(f.readText()) else JSONObject()
+        } catch (e: Exception) { JSONObject() }
+        cacheErr = j
+        return j
+    }
+
+    private fun noterErreur(ctx: Context, cle: String, outil: String) {
+        if (cle.length < 3) return
+        val j = erreurs(ctx)
+        j.put(cle, if (outil.isEmpty()) "*" else outil)
+        try { File(ctx.filesDir, "erreurs.json").writeText(j.toString()) } catch (e: Exception) { }
+        Journal.ajouter("[erreur retenue] " + cle)
+    }
+
     private var dernierCle: String? = null
     private var dernierT = 0L
     private var contexte: Context? = null
@@ -103,8 +131,9 @@ object Appris {
             dernierCle = null
             return "J'ai tout oublié de ce que j'avais appris."
         }
-        if (cle in ANNULER && recent) {
+        if ((cle in ANNULER || ANNULER_RX.containsMatchIn(cle)) && recent) {
             val c = dernierCle!!
+            noterErreur(ctx, c, j.optJSONObject(c)?.optString("outil") ?: "")
             if (c.startsWith("gabarit:")) {
                 Gabarits.oublier(ctx, c.removePrefix("gabarit:"))
             } else {
@@ -113,6 +142,14 @@ object Appris {
             }
             dernierCle = null
             return "D'accord, j'oublie cette règle. Dis-moi ce que tu voulais."
+        }
+        // Correction juste après une action de l'IA : on retient l'erreur, l'IA refait avec la correction.
+        val dIA = derIA
+        if (CORRECTION.containsMatchIn(cle) && dIA != null && now - derIAT < 120000L) {
+            noterErreur(ctx, dIA, derIAOutil ?: "")
+            corrigerCle = dIA
+            corrigerT = now
+            derIA = null
         }
         val e = j.optJSONObject(cle)
         val outil: String
@@ -141,6 +178,25 @@ object Appris {
     // Appele apres une action reussie de l'IA (un seul outil).
     fun apprendre(texte: String, outil: String, args: JSONObject, resultat: String) {
         val ctx = contexte ?: return
+        val cleN = Normaliser.nettoyer(texte)
+        val interdit = erreurs(ctx).optString(cleN)
+        if (interdit.isNotEmpty() && (interdit == outil || interdit == "*")) { derIA = null; return }
+        derIA = cleN
+        derIAOutil = outil
+        derIAT = System.currentTimeMillis()
+        val ck = corrigerCle
+        if (ck != null && System.currentTimeMillis() - corrigerT < 120000L) {
+            corrigerCle = null
+            if (outil in SURS && outil != "recherche_web" && outil != "appeler" &&
+                !Regex("\\d").containsMatchIn(ck) && ck.length in 4..120) {
+                val j2 = charger(ctx)
+                if (!j2.has(ck)) {
+                    j2.put(ck, JSONObject().put("outil", outil).put("args", JSONObject(args.toString())))
+                    sauver(ctx, j2)
+                    Journal.ajouter("[appris] correction retenue : " + ck + " -> " + outil)
+                }
+            }
+        }
         if (outil !in SURS && outil !in ENVOIS) return
         // PRUDENT : on n'apprend pas les actions risquées ni les phrases douteuses.
         if (outil == "recherche_web" || outil == "appeler") return
