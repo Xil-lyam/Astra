@@ -69,6 +69,13 @@ object Memoire {
         return r
     }
 
+    fun surnoms(ctx: Context): Map<String, String> {
+        val sn = charger(ctx).optJSONObject("surnoms") ?: return emptyMap()
+        val r = HashMap<String, String>()
+        for (k in sn.keys()) r[k] = sn.optString(k)
+        return r
+    }
+
     // Texte donne a l'IA a chaque demande.
     fun texte(ctx: Context): String {
         val o = charger(ctx)

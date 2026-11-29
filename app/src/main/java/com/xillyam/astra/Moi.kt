@@ -247,6 +247,16 @@ object Moi {
         "netflix" to "Netflix", "gmail" to "Gmail", "chrome" to "Chrome"
     )
 
+    /** Remplace un surnom (maman, mon chef...) par le vrai nom du contact. */
+    private fun resolu(ctx: Context, c: String): String {
+        val cn = AstraAccess.norm(c)
+        for ((k, v) in Memoire.surnoms(ctx)) {
+            val kn = AstraAccess.norm(k)
+            if (kn == cn || proche(cn, kn)) return v
+        }
+        return c
+    }
+
     private fun contactDe(l: List<String>): String {
         val coupe = setOf("sur", "dis", "disant", "que", "qu", "en", "avec", "et")
         val r = ArrayList<String>()
@@ -296,7 +306,7 @@ object Moi {
     }
 
     /** Ordres qui contiennent un contact, un numero, une duree, une heure ou un nom d'appli. */
-    private fun social(texte: String, t: List<String>): Pair<String, JSONObject>? {
+    private fun social(ctx: Context, texte: String, t: List<String>): Pair<String, JSONObject>? {
         if (t.isEmpty()) return null
         fun a(vararg m: String) = t.any { it in m }
         val j = t.joinToString(" ")
@@ -347,7 +357,7 @@ object Moi {
             val chiffres = r2.isNotEmpty() && r2.all { w -> w.all { c -> c.isDigit() } || NOMBRES.containsKey(w) }
             if (chiffres)
                 return Pair("appeler", JSONObject().put("contact", "").put("numero", r2.joinToString(" ")))
-            val c = contactDe(rest)
+            val c = resolu(ctx, contactDe(rest))
             if (c.isEmpty()) return null
             return Pair("appeler", JSONObject().put("contact", c).put("numero", ""))
         }
@@ -366,7 +376,7 @@ object Moi {
             }
             if (outil != null) {
                 val i = t.indexOfFirst { it == "a" || it == "au" || it == "aux" }
-                val c = contactDe(if (i >= 0) t.drop(i + 1) else t.drop(1))
+                val c = resolu(ctx, contactDe(if (i >= 0) t.drop(i + 1) else t.drop(1)))
                 if (c.isNotEmpty())
                     return Pair(outil, JSONObject().put("contact", c).put("message", texteMessage(texte)))
             }
@@ -376,7 +386,7 @@ object Moi {
         if (a("lis", "lit", "lire", "lisez") && a("message", "messages", "sms", "texto", "textos") &&
             !a("ecris", "envoie")) {
             val i = t.indexOfFirst { it in setOf("de", "d", "par") }
-            val c = if (i >= 0) contactDe(t.drop(i + 1)) else ""
+            val c = if (i >= 0) resolu(ctx, contactDe(t.drop(i + 1))) else ""
             val appli = when {
                 a("whatsapp", "watsap", "whatsap", "ouatsap") -> "whatsapp"
                 a("messenger", "messager", "facebook") -> "messenger"
@@ -393,7 +403,7 @@ object Moi {
     fun traiter(ctx: Context, texte: String): String? {
         val t = tokens(texte)
         if (t.isEmpty() || t.size > 14) return null
-        val choix = social(texte, t) ?: decider(ctx, t) ?: return null
+        val choix = social(ctx, texte, t) ?: decider(ctx, t) ?: return null
         if (interdit(ctx, Normaliser.nettoyer(texte), choix.first)) return null
         return Agent.faire(ctx, choix.first, choix.second)
     }
