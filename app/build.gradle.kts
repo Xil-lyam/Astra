@@ -14,6 +14,7 @@ android {
         buildConfigField("String", "GROQ_KEY", cleBuild("GROQ_KEY"))
         buildConfigField("String", "MISTRAL_KEY", cleBuild("MISTRAL_KEY"))
         buildConfigField("String", "OPENROUTER_KEY", cleBuild("OPENROUTER_KEY"))
+        buildConfigField("String", "GEMINI_KEY", cleBuild("GEMINI_KEY"))
         applicationId = "com.xillyam.astra"
         minSdk = 26
         targetSdk = 34
