@@ -29,6 +29,16 @@ object HorsPlus {
     }
 
     fun repondre(ctx: Context, n0: String): String? {
+        val tout = n0.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ")
+        if (Regex("^(?:astra )?(?:repete|redis|repete moi|tu peux repeter|qu est ce que tu as dit)(?: ca)?$").containsMatchIn(tout) &&
+            derniereRep.isNotEmpty() && System.currentTimeMillis() - tempsSuite < 300000L) return derniereRep
+        val texte = suiteQuestion(tout) ?: n0
+        val r = repondreBrut(ctx, texte)
+        if (r != null) retenir(texte, r)
+        return r
+    }
+
+    private fun repondreBrut(ctx: Context, n0: String): String? {
         try {
             val n = n0.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ")
             return decaler(n) ?: joursAvant(n) ?: pourcentage(n) ?: maths(n) ?: tva(n)
@@ -366,7 +376,7 @@ object HorsPlus {
                 ops.add(t[0])
             }
         }
-        if (ops.size < 2 || nums.size != ops.size + 1) return null
+        if (ops.isEmpty() || nums.size != ops.size + 1) return null
         var i = 0
         while (i < ops.size) {
             if (ops[i] == '*' || ops[i] == '/') {
@@ -446,5 +456,78 @@ object HorsPlus {
         if (n.contains("quelle semaine"))
             return "Nous sommes en semaine " + Calendar.getInstance(Locale.FRANCE).get(Calendar.WEEK_OF_YEAR) + "."
         return null
+    }
+
+    private var typeSuite = ""
+    private var tempsSuite = 0L
+    private var valConv = ""
+    private var uniteConv = ""
+    private var xPct = ""
+    private var resCalc = 0.0
+    private var derniereRep = ""
+
+    private fun suiteQuestion(n: String): String? {
+        if (typeSuite.isEmpty() || n.length > 60 || System.currentTimeMillis() - tempsSuite > 120000L) return null
+        when (typeSuite) {
+            "heure" -> {
+                val m = Regex("^(?:astra )?et (?:a |au |en |aux |pour )?(?:la |le |l |les )?(.+)$").find(n)
+                if (m != null && fuseaux.containsKey(m.groupValues[1].trim()))
+                    return "quelle heure est il a " + m.groupValues[1].trim()
+            }
+            "capitale" -> {
+                val m = Regex("^(?:astra )?(?:et|puis) (?:pour |celle |la capitale )?(?:de |du |des |d |la |le |l |les )*(.+)$").find(n)
+                if (m != null && capitales.containsKey(m.groupValues[1].trim()))
+                    return "capitale de " + m.groupValues[1].trim()
+            }
+            "conv" -> {
+                val m = Regex("^(?:astra )?(?:et|puis) (?:en |combien en |dans |vers )?(?:des |les |de |du )?(\\w+)$").find(n)
+                if (m != null && unites.containsKey(m.groupValues[1]))
+                    return valConv + " " + uniteConv + " en " + m.groupValues[1]
+            }
+            "pct" -> {
+                val m = Regex("^(?:astra )?(?:et|puis) (?:pour )?" + NB + " ?(?:%|pour cent)$").find(n)
+                if (m != null) return m.groupValues[1] + " pour cent de " + xPct
+            }
+            "date" -> {
+                val m = Regex("^(?:astra )?(?:et|puis) (.+)$").find(n)
+                if (m != null && Regex("\\b(?:dans|il y a) \\d|demain|hier").containsMatchIn(m.groupValues[1]))
+                    return "quel jour " + m.groupValues[1]
+            }
+            "calc" -> {
+                val m = Regex("^(?:astra )?(?:et |puis |ensuite )?(plus|moins|fois|multiplie par|divise par|divise|x) " + NB + "$").find(n)
+                if (m != null)
+                    return "combien font " + fmt(resCalc) + " " + (if (m.groupValues[1] == "divise") "divise par" else m.groupValues[1]) + " " + m.groupValues[2]
+            }
+        }
+        return null
+    }
+
+    private fun retenir(texte: String, r: String) {
+        var type = ""
+        val conv = convRx.find(texte)
+        val pct = Regex(NB + " ?(?:%|pour cent) de " + NB).find(texte)
+        if (conv != null && r.contains(" font ")) {
+            type = "conv"
+            valConv = conv.groupValues[1]
+            uniteConv = conv.groupValues[2]
+        } else if (pct != null) {
+            type = "pct"
+            xPct = pct.groupValues[2]
+        } else if (texte.contains("capitale") && r.startsWith("La capitale")) {
+            type = "capitale"
+        } else if (r.startsWith("Il est") && texte.contains("heure") && fuseaux.keys.any { texte.endsWith(it) }) {
+            type = "heure"
+        } else if (r.startsWith("Ce sera") || r.startsWith("C'était")) {
+            type = "date"
+        } else if (r.startsWith("Ça fait")) {
+            val v = r.removePrefix("Ça fait ").removeSuffix(".").replace(",", ".").toDoubleOrNull()
+            if (v != null) {
+                type = "calc"
+                resCalc = v
+            }
+        }
+        derniereRep = r
+        tempsSuite = System.currentTimeMillis()
+        typeSuite = type
     }
 }
