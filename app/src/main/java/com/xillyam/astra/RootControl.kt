@@ -36,6 +36,14 @@ object RootControl {
     fun allumerEcran(): Boolean = AstraAccess.instance?.allumer() ?: false
     fun verrouillerEcran(): Boolean = AstraAccess.instance?.verrouiller() ?: false
 
+    // Tolère les erreurs de la reconnaissance vocale : "de verrouille", "de ferouille", "dévérouille"...
+    private fun deverFlou(t: String): Boolean {
+        val n = java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "")
+            .replace(Regex("[^a-z]"), "")
+        return Regex("de[vf]e?rr?ou").containsMatchIn(n)
+    }
+
     fun deverrouiller(largeur: Int, hauteur: Int, pin: String? = null): Boolean {
         if (!allumerEcran()) return false
         Thread.sleep(500)
@@ -82,6 +90,8 @@ object RootControl {
                 CodeStore.clear(ctx)
                 "Code effacé."
             }
+            deverFlou(t) ->
+                if (deverrouiller(largeur, hauteur, CodeStore.get(ctx))) "Déverrouillé." else "Échec : active le service d'accessibilité d'Astra."
             (("verrou" in t || "verou" in t) && !dever(t)) ||
                 (("éteins" in t || "eteins" in t) && ("écran" in t || "ecran" in t)) ->
                 if (verrouillerEcran()) "Écran verrouillé." else "Échec : active le service d'accessibilité d'Astra."
