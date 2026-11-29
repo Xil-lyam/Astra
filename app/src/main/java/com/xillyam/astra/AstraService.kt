@@ -330,7 +330,10 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         }
         val localSeul = loc.isNotBlank() && Messagerie.etape == 0 && Interprete.langue == null &&
             loc.trim().split(Regex("\\s+")).size <= 10
-        val texte = (if (localSeul) loc else transcrire(pcm)).trim()
+        val brut = if (localSeul) loc else try { transcrire(pcm) } catch (e: Exception) { "" }
+        val secours = if (brut.isBlank() && !localSeul) (try { Local.texte(pcm) ?: "" } catch (e: Exception) { "" }) else ""
+        if (secours.isNotBlank()) Journal.ajouter("(Whisper indisponible, écoute locale)")
+        val texte = (if (secours.isNotBlank()) secours else brut).trim()
         if (texte.length < 2) return
         val bas = texte.lowercase(Locale.FRENCH)
         if (bas.contains("sous-titr") || bas.contains("merci d'avoir") || bas.contains("amara.org") ||
