@@ -154,7 +154,9 @@ object Causerie {
         return x
     }
 
-    private fun fin(x: String): String { derniere = x; return x }
+    @Volatile private var derniereT = 0L
+    fun quand(): Long = derniereT
+    private fun fin(x: String): String { derniere = x; derniereT = System.currentTimeMillis(); return x }
 
     private val JOURS = arrayOf("dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi")
     private val MOIS = arrayOf("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
@@ -195,6 +197,27 @@ object Causerie {
             MOIS[c.get(Calendar.MONTH)] + " " + c.get(Calendar.YEAR) + "."
     }
 
+    /** "encore", "une autre" : relance la derniere blague, anecdote, piece ou de. */
+    fun encore(): String? {
+        if (System.currentTimeMillis() - derniereT > 120000L) return null
+        val d = derniere
+        if (BLAGUES.contains(d)) {
+            var x = BLAGUES[Random.nextInt(BLAGUES.size)]
+            var k = 0
+            while (x == d && k < 5) { x = BLAGUES[Random.nextInt(BLAGUES.size)]; k++ }
+            return fin(x)
+        }
+        if (FAITS.contains(d)) {
+            var x = FAITS[Random.nextInt(FAITS.size)]
+            var k = 0
+            while (x == d && k < 5) { x = FAITS[Random.nextInt(FAITS.size)]; k++ }
+            return fin(x)
+        }
+        if (d == "Pile." || d == "Face.") return fin(if (Random.nextBoolean()) "Pile." else "Face.")
+        if (d.startsWith("J'ai fait un ")) return fin("J'ai fait un " + (Random.nextInt(6) + 1) + ".")
+        return null
+    }
+
     /** Retourne une reponse de conversation, ou null si la phrase n'est pas de la conversation. */
     fun parler(ctx: Context, texte: String, t: List<String>): String? {
         if (t.isEmpty()) return null
@@ -210,7 +233,7 @@ object Causerie {
         // salutations
         if (t[0] in SALUTS && n <= 7 && t.drop(1).all { it in SUITE_SALUT }) {
             val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            val mot = if (h in 5..17) "Bonjour" else "Bonsoir"
+            val mot = (if (h in 5..17) "Bonjour" else "Bonsoir") + Lexique.virgulePrenom(ctx)
             val ccv = s.contains("ca va") || s.contains("vas") || s.contains("forme")
             return fin(if (ccv) pick(mot + " ! Ça va très bien, merci. Et toi ?", mot + " ! En pleine forme. Et toi ?")
             else pick(mot + " !", mot + ", je t'écoute.", mot + " ! Qu'est-ce que je peux faire pour toi ?"))

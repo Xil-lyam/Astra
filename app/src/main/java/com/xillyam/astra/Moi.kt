@@ -529,12 +529,16 @@ object Moi {
                     return "D'accord, j'annule."
             }
         }
-        val t = Causerie.reecrire(tokens(texte))
+        Lexique.enseigner(ctx, texte)?.let { return it }
+        val texteA = Lexique.appliquer(ctx, texte)
+        Lexique.noterDit(tokens(texte))
+        val t = Causerie.reecrire(tokens(texteA))
         if (t.isEmpty() || t.size > 30) return null
+        if (Lexique.estEncore(t) && Causerie.quand() > dernierT) Causerie.encore()?.let { return it }
         ajuster(ctx, t)?.let { return it }
         pareilPour(ctx, t)?.let { return it }
         if (t.joinToString(" ") in REFAIRE) return refaire(ctx)
-        val choix = social(ctx, texte, t) ?: decider(ctx, t) ?: return (moyen(t) ?: Causerie.parler(ctx, texte, t))
+        val choix = social(ctx, texteA, t) ?: decider(ctx, t) ?: return (moyen(t) ?: Causerie.parler(ctx, texte, t) ?: Lexique.dialogue(ctx, texte, t))
         if (interdit(ctx, Normaliser.nettoyer(texte), choix.first)) return null
         val rep = Agent.faire(ctx, choix.first, choix.second)
         if (choix.first == "appeler" && rep.contains("Dis oui pour confirmer")) Direct.attendreOui()
