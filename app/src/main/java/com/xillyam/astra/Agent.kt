@@ -361,7 +361,9 @@ object Agent {
 
     const val PAS_LOCAL = "@@pas_local@@"
 
-    fun executer(ctx: Context, cle: String, texte0: String, localSeul: Boolean = false): String {
+    fun executer(ctx: Context, cle: String, texte0: String, localSeul0: Boolean = false): String {
+        Mode.commande(ctx, texte0)?.let { return it }
+        val localSeul = localSeul0 || Mode.eco(ctx)
         if (!localSeul) Interprete.traiter(cle, texte0)?.let { return it }
         // Raccourcis vocaux (« quand je dis X c'est Y ») : appris ici, appliques avant toutes les regles.
         val repAlias = try { Alias.apprendre(ctx, texte0) } catch (e: Exception) { null }
