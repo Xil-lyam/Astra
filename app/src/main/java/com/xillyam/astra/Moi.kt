@@ -248,7 +248,7 @@ object Moi {
     )
 
     /** Remplace un surnom (maman, mon chef...) par le vrai nom du contact. */
-    private fun resolu(ctx: Context, c: String): String {
+    fun resolu(ctx: Context, c: String): String {
         val cn = AstraAccess.norm(c)
         for ((k, v) in Memoire.surnoms(ctx)) {
             val kn = AstraAccess.norm(k)
@@ -399,13 +399,42 @@ object Moi {
         return null
     }
 
+
+    private val REFAIRE = setOf(
+        "refais ca", "refais le", "refais pareil", "recommence", "encore", "encore une fois",
+        "pareil", "une autre fois", "remets ca", "fais le encore", "fais encore"
+    )
+    private val PAS_REFAIRE = setOf(
+        "appeler", "confirmer_appel", "annuler_appel", "retenir", "oublier", "eteindre_astra",
+        "effacer_dernier_message", "envoyer_sms", "envoyer_whatsapp", "envoyer_message",
+        "partager_photo", "mettre_en_pause", "demander_chatgpt", "demander_claude"
+    )
+    @Volatile private var dernier: Pair<String, JSONObject>? = null
+    @Volatile private var dernierT = 0L
+
+    /** Appele par Agent.faire : retient la derniere action pour "refais ca". */
+    fun noter(nom: String, a: JSONObject) {
+        if (nom in PAS_REFAIRE) return
+        dernier = Pair(nom, JSONObject(a.toString()))
+        dernierT = System.currentTimeMillis()
+    }
+
+    private fun refaire(ctx: Context): String? {
+        val x = dernier ?: return null
+        if (System.currentTimeMillis() - dernierT > 300000L) return null
+        return Agent.faire(ctx, x.first, JSONObject(x.second.toString()))
+    }
+
     /** Retourne la phrase à dire, ou null si ce n'est pas pour moi. */
     fun traiter(ctx: Context, texte: String): String? {
         val t = tokens(texte)
         if (t.isEmpty() || t.size > 14) return null
+        if (t.joinToString(" ") in REFAIRE) return refaire(ctx)
         val choix = social(ctx, texte, t) ?: decider(ctx, t) ?: return null
         if (interdit(ctx, Normaliser.nettoyer(texte), choix.first)) return null
-        return Agent.faire(ctx, choix.first, choix.second)
+        val rep = Agent.faire(ctx, choix.first, choix.second)
+        if (choix.first == "appeler" && rep.contains("Dis oui pour confirmer")) Direct.attendreOui()
+        return rep
     }
 
     /** Appelé quand l'IA a réussi : le vocabulaire de la phrase est retenu pour cet outil. */

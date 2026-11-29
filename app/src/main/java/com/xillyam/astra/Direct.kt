@@ -227,10 +227,12 @@ object Direct {
         if (cible.isEmpty() || cible.startsWith("moi")) return null
         val ct = cible.split(" ")
         val estNumero = ct.all { it[0].isDigit() || it in MOTS_NOMBRE } && ct.any { it[0].isDigit() || it != "et" }
-        val rep = if (estNumero) Appel.demarrer(ctx, "", cible) else Appel.demarrer(ctx, cible, "")
+        val rep = if (estNumero) Appel.demarrer(ctx, "", cible) else Appel.demarrer(ctx, Moi.resolu(ctx, cible), "")
         if (rep.contains("Dis oui pour confirmer")) attenteAppel = System.currentTimeMillis()
         return rep
     }
+
+    fun attendreOui() { attenteAppel = System.currentTimeMillis() }
 
     private fun estOui(t: List<String>): Boolean {
         val s = t.joinToString(" ")

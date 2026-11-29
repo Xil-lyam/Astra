@@ -260,6 +260,7 @@ object Agent {
         else "${s / 60} minutes ${s % 60} secondes"
 
     fun faire(ctx: Context, nom: String, a: JSONObject): String {
+        Moi.noter(nom, a)
         when (nom) {
             "musique_retirer" -> return Musique.retirerJson(ctx, a)
             "musique_doublons" -> return Musique.retirerDoublons()
