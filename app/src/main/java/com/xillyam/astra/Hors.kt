@@ -28,6 +28,8 @@ object Hors {
     fun repondre(ctx: Context, texte: String): String? {
         val n = norm(texte)
         try {
+            val plus = HorsPlus.repondre(ctx, n)
+            if (plus != null) return plus
             if (n.contains("quelle heure") || (n.contains("l heure") && n.contains("il est"))) {
                 val c = Calendar.getInstance()
                 val h = c.get(Calendar.HOUR_OF_DAY)

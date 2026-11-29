@@ -433,7 +433,7 @@ object Agent {
                 }
             }
         }
-        if (localSeul) return PAS_LOCAL
+        if (localSeul) return Hors.repondre(ctx, texte0) ?: PAS_LOCAL
         PhrasesRatees.noter(ctx, texte, "ia")
         LireMessages.lu = false
         val msgs = JSONArray()
