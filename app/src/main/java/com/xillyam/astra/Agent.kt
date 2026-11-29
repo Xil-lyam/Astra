@@ -352,8 +352,15 @@ object Agent {
         return "Je ne sais pas faire ça."
     }
 
-    fun executer(ctx: Context, cle: String, texte: String): String {
-        Interprete.traiter(cle, texte)?.let { return it }
+    fun executer(ctx: Context, cle: String, texte0: String): String {
+        Interprete.traiter(cle, texte0)?.let { return it }
+        // Raccourcis vocaux (« quand je dis X c'est Y ») : appris ici, appliques avant toutes les regles.
+        val repAlias = try { Alias.apprendre(ctx, texte0) } catch (e: Exception) { null }
+        if (repAlias != null) {
+            Journal.ajouter("[alias] " + repAlias)
+            return repAlias
+        }
+        val texte = try { Alias.appliquer(ctx, texte0) } catch (e: Exception) { texte0 }
         val dmRoot = ctx.resources.displayMetrics
         val repRoot = try { RootControl.traiter(ctx, texte, dmRoot.widthPixels, dmRoot.heightPixels) } catch (e: Exception) { null }
         if (repRoot != null) {
