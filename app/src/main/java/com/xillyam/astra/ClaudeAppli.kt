@@ -7,6 +7,7 @@ object ClaudeAppli {
     private const val PAQUET = "com.anthropic.claude"
     @Volatile var enCours = false
     @Volatile var debutTache = 0L
+    @Volatile var question = ""
 
     private fun versAstra(ctx: Context) {
         val b = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
@@ -26,6 +27,7 @@ object ClaudeAppli {
         ctx.startActivity(i)
         ChatGpt.occupe = true
         val q = demande.trim()
+        question = q
         Thread {
             var rep = "C'est envoyé à Claude. Je te préviens quand il a fini."
             debutTache = System.currentTimeMillis()
@@ -45,6 +47,13 @@ object ClaudeAppli {
         return "J'écris dans Claude."
     }
 
+    private fun court(t: String): String {
+        if (t.length <= 350) return t
+        val c = t.take(350)
+        val p = c.lastIndexOf('.')
+        return if (p > 100) c.substring(0, p + 1) else c
+    }
+
     fun retour(ctx: Context): String {
         val i = ctx.packageManager.getLaunchIntentForPackage(PAQUET) ?: return ""
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -52,7 +61,7 @@ object ClaudeAppli {
         val acc = AstraAccess.instance ?: return ""
         val fini = try { acc.claudeTermine() } catch (e: Exception) { null }
         return when (fini) {
-            true -> { enCours = false; "Claude a fini." }
+            true -> { enCours = false; val r = try { acc.lireClaude(question) } catch (e: Exception) { "" }; if (r.isBlank()) "Claude a fini." else "Réponse de Claude : " + court(r) }
             false -> "Claude travaille encore, je te préviens."
             null -> ""
         }

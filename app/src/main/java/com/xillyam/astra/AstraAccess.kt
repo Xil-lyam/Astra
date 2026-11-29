@@ -855,6 +855,16 @@ class AstraAccess : AccessibilityService() {
         throw IllegalStateException(diag("ChatGPT n'a pas répondu."))
     }
 
+    fun lireClaude(question: String): String {
+        val l = ArrayList<String>()
+        textes(racine(), l)
+        val qn = norm(question).take(40)
+        var idx = -1
+        for (i in l.indices) if (qn.isNotEmpty() && norm(l[i]).contains(qn)) idx = i
+        val apres = if (idx >= 0) l.drop(idx + 1) else l
+        return apres.filter { !bruitUI(it) }.joinToString(" ")
+    }
+
     fun ecrireClaude(question: String) {
         attendre(10000) { racine() } ?: throw IllegalStateException(diag("Claude ne s'est pas ouvert."))
         Thread.sleep(3000)

@@ -26,7 +26,7 @@ object ChatGpt {
             var rep = "Je n'ai pas pu interroger ChatGPT."
             try {
                 val brut = acc.interroger(q)
-                rep = reformuler(ctx, brut)
+                rep = "Réponse de ChatGPT : " + reformuler(ctx, brut)
             } catch (e: IllegalStateException) {
                 rep = e.message ?: rep
             } catch (e: Exception) {
