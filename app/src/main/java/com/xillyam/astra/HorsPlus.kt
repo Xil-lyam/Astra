@@ -33,6 +33,7 @@ object HorsPlus {
             val n = n0.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ")
             return decaler(n) ?: joursAvant(n) ?: pourcentage(n) ?: maths(n) ?: tva(n)
                 ?: conversion(n) ?: capitale(n) ?: stockage(n) ?: reseau(ctx, n)
+                ?: photos(ctx, n) ?: fenetres(ctx, n)
         } catch (e: Exception) { }
         return null
     }
@@ -231,5 +232,30 @@ object HorsPlus {
         val via = if (wifi) "en Wi-Fi" else if (mob) "en données mobiles" else ""
         if (!ok) return "Tu es connecté " + via + " mais sans accès à internet."
         return "Oui, tu es connecté " + via + "."
+    }
+
+    private fun photos(ctx: Context, n: String): String? {
+        if (n.length > 60 || n.contains("ferme")) return null
+        if (!Regex("\\b(montre|affiche|fais voir|voir)\\b").containsMatchIn(n)) return null
+        if (!Regex("\\b(photos?|images?|captures?|galerie)\\b").containsMatchIn(n)) return null
+        val dossier = when {
+            n.contains("capture") || n.contains("screenshot") -> "Screenshots"
+            n.contains("whatsapp") -> "WhatsApp Images"
+            n.contains("appareil") || n.contains("camera") -> "Camera"
+            else -> ""
+        }
+        var jours = 0
+        if (n.contains("aujourd hui")) jours = 1
+        else if (n.contains("hier")) jours = 2
+        else if (n.contains("semaine")) jours = 7
+        else Regex("(\\d{1,3}) derniers? jours").find(n)?.let { jours = it.groupValues[1].toInt() }
+        return Photos.montrer(ctx, dossier, jours)
+    }
+
+    private fun fenetres(ctx: Context, n: String): String? {
+        if (n.length > 50 || !n.contains("fenetres")) return null
+        if (Regex("\\b(retrecis|reduis|diminue|plus petites?)\\b").containsMatchIn(n))
+            return Fenetres.taille(ctx, "reduire", 20)
+        return null
     }
 }
