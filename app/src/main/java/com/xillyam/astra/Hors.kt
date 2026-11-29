@@ -32,6 +32,8 @@ object Hors {
             if (sv != null) return sv
             val ev = Envoi.repondre(ctx, n, texte)
             if (ev != null) return ev
+            val dm = Demande.repondre(ctx, n, texte)
+            if (dm != null) return dm
             val plus = HorsPlus.repondre(ctx, n)
             if (plus != null) return plus
             if (n.contains("quelle heure") || (n.contains("l heure") && n.contains("il est"))) {
