@@ -45,6 +45,8 @@ object Hors {
                 val ech = i?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
                 if (niv >= 0 && ech > 0) return "Il te reste " + (niv * 100 / ech) + " pour cent de batterie."
             }
+            val dir = directes(ctx, n)
+            if (dir != null) return dir
             val act = actions(ctx, n)
             if (act != null) return act
             val calc = calcul(n)
@@ -94,6 +96,58 @@ object Hors {
                 am.adjustStreamVolume(st, android.media.AudioManager.ADJUST_LOWER, 0)
                 return "Volume baissé."
             }
+        }
+        return null
+    }
+
+    private fun directes(ctx: Context, n: String): String? {
+        // Minuteur : "mets un minuteur de 5 minutes", "minuteur 1 heure 30"
+        if (Regex("\\b(minuteur|minuterie|timer)\\b").containsMatchIn(n)) {
+            var s = 0
+            Regex("(\\d+) ?(heures?|h|minutes?|min|secondes?|sec)\\b").findAll(n).forEach { m ->
+                val v = m.groupValues[1].toInt()
+                val u = m.groupValues[2]
+                s += if (u.startsWith("h")) v * 3600 else if (u.startsWith("m")) v * 60 else v
+            }
+            if (s <= 0) return "Quelle durée ?"
+            val i = Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, s)
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+            val parts = ArrayList<String>()
+            if (s / 3600 > 0) parts.add((s / 3600).toString() + " heures")
+            if (s % 3600 / 60 > 0) parts.add((s % 3600 / 60).toString() + " minutes")
+            if (s % 60 > 0) parts.add((s % 60).toString() + " secondes")
+            return "Minuteur de " + parts.joinToString(" ") + " lancé."
+        }
+        // Alarme : "mets une alarme à 7 heures 30", "réveille-moi à 6h"
+        if (Regex("\\b(alarme|reveil|reveille moi)\\b").containsMatchIn(n)) {
+            val m = Regex("\\b(\\d{1,2}) ?(?:h|heures?) ?(\\d{1,2})?\\b").find(n) ?: return "À quelle heure ?"
+            val h = m.groupValues[1].toInt()
+            val mi = if (m.groupValues[2].isEmpty()) 0 else m.groupValues[2].toInt()
+            if (h !in 0..23 || mi !in 0..59) return "À quelle heure ?"
+            val i = Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                .putExtra(android.provider.AlarmClock.EXTRA_HOUR, h)
+                .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, mi)
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+            return "Alarme réglée à " + h + " heures " + mi + "."
+        }
+        // Appel : "appelle maman", "appelle le 0612345678"
+        val ap = Regex("^(?:astra )?(?:appelle|appeler)(?: moi)? (?:a |au |le |la |l )?(.+)$").find(n)
+        if (ap != null) {
+            val cible = ap.groupValues[1].trim()
+            val chiffres = cible.filter { it.isDigit() }
+            return if (chiffres.length >= 6) Appel.demarrer(ctx, "", chiffres) else Appel.demarrer(ctx, cible, "")
+        }
+        // Applis : "ouvre WhatsApp", "lance YouTube" (le déverrouillage est traité avant)
+        val ou = Regex("^(?:astra )?(?:ouvre|ouvrir|lance|lancer)(?: moi)? (?:l |la |le |les |mon |ma )?(.+)$").find(n)
+        if (ou != null) {
+            val nom = ou.groupValues[1].trim()
+            if (Regex("\\b(tel|telephone|portable|phone|mobile|smartphone|ecran|session)\\b").containsMatchIn(nom)) return null
+            return AppLauncher.ouvrir(ctx, nom)
         }
         return null
     }
