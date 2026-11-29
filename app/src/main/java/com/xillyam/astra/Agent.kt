@@ -381,6 +381,12 @@ object Agent {
             while (hist.size > 12) hist.removeAt(0)
             return repAppris
         }
+        // Ordres « ecris ... sur ... a ... » : pas besoin de l'IA (l'envoi est relu et confirme par « oui »).
+        val repMsg = try { Messages.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repMsg != null) {
+            Journal.ajouter("[message] " + repMsg)
+            return repMsg
+        }
         // Ordre simple « ouvre <appli> » : pas besoin de l'IA (marche meme si les modeles gratuits sont a leur limite).
         val simple = OuvrirAppli.extraire(texte)
         if (simple != null) {

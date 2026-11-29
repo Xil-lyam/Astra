@@ -68,6 +68,14 @@ object Appris {
         }
     }
 
+    // Prepare un envoi : Astra le relit et attend « oui » (gere par chercher).
+    fun confirmer(outil: String, args: JSONObject): String {
+        attOutil = outil
+        attArgs = args
+        attT = System.currentTimeMillis()
+        return question(outil, args)
+    }
+
     // Appele avant l'IA : retourne la reponse si la phrase est connue, null sinon.
     fun chercher(ctx: Context, texte: String): String? {
         contexte = ctx.applicationContext
