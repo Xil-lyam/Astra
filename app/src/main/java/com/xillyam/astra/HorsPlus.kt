@@ -33,7 +33,7 @@ object HorsPlus {
             val n = n0.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ")
             return decaler(n) ?: joursAvant(n) ?: pourcentage(n) ?: maths(n) ?: tva(n)
                 ?: conversion(n) ?: capitale(n) ?: stockage(n) ?: reseau(ctx, n)
-                ?: photos(ctx, n) ?: fenetres(ctx, n) ?: musiqueSaut(ctx, n) ?: recherche(ctx, n)
+                ?: photos(ctx, n) ?: fenetresPlus(ctx, n) ?: fenetres(ctx, n) ?: camera(ctx, n) ?: musiqueSaut(ctx, n) ?: recherche(ctx, n)
         } catch (e: Exception) { }
         return null
     }
@@ -282,5 +282,49 @@ object HorsPlus {
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(i)
         return "Je cherche " + q + "."
+    }
+
+    private fun fenetresPlus(ctx: Context, n: String): String? {
+        if (n.length > 60 || !n.contains("fenetres")) return null
+        val pc = Regex("(\\d{1,3}) ?(?:%|pour cent)").find(n)?.groupValues?.get(1)?.toInt() ?: 20
+        if (Regex("\\b(agrandis|agrandir|zoome|zoomer|plus grandes?)\\b").containsMatchIn(n))
+            return Fenetres.taille(ctx, "agrandir", pc)
+        if (pc != 20 && Regex("\\b(retrecis|reduis|diminue|plus petites?)\\b").containsMatchIn(n))
+            return Fenetres.taille(ctx, "reduire", pc)
+        return null
+    }
+
+    private val langues = mapOf(
+        "anglais" to "anglais", "espagnol" to "espagnol", "allemand" to "allemand",
+        "italien" to "italien", "portugais" to "portugais", "arabe" to "arabe",
+        "chinois" to "chinois", "japonais" to "japonais", "malgache" to "malgache",
+        "francais" to "français", "russe" to "russe", "turc" to "turc"
+    )
+
+    private fun camera(ctx: Context, n: String): String? {
+        if (n.length > 80) return null
+        if (Regex("direct|live|conversation|interprete").containsMatchIn(n)) return null
+        val action = when {
+            Regex("\\b(traduis|traduire)\\b.*\\b(ce|cette|ca|le|la)\\b.*\\b(texte|panneau|document|page|ecrit|affiche|menu)\\b").containsMatchIn(n) -> "traduire"
+            Regex("\\b(traduis|traduire)\\b.*\\b(ce que tu vois|l ecran)\\b").containsMatchIn(n) -> "traduire"
+            Regex("\\b(lis|lire)\\b.*\\b(texte|ecrit|panneau|document|page|affiche|menu)\\b").containsMatchIn(n) -> "lire"
+            Regex("\\b(decris|decrire)\\b").containsMatchIn(n) -> "decrire"
+            Regex("qu est ce que tu vois|que vois tu|tu vois quoi|qu est ce qu il y a devant").containsMatchIn(n) -> "decrire"
+            else -> return null
+        }
+        if (Regex("message|sms|mail|notification").containsMatchIn(n)) return null
+        var langue = "français"
+        if (action == "traduire") {
+            Regex("\\ben (?:le |la )?(\\w+)$").find(n)?.let { m ->
+                langues[m.groupValues[1]]?.let { langue = it }
+            }
+        }
+        val source = when {
+            n.contains("ecran") -> "ecran"
+            n.contains("galerie") || n.contains("derniere photo") -> "galerie"
+            else -> "camera"
+        }
+        val cam = if (n.contains("camera avant") || n.contains("selfie") || n.contains("de face")) "avant" else "arriere"
+        return Vision.scanner(ctx, action, langue, source, cam)
     }
 }
