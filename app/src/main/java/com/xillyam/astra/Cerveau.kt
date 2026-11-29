@@ -166,6 +166,19 @@ object Cerveau {
     // corps : messages, et si besoin tools, tool_choice, temperature. Le modele est choisi ici.
     // texte = true pour une simple reponse en texte (Mistral d'abord), false pour des ordres (Groq d'abord).
     fun appeler(ctx: Context, corps: JSONObject, connexion: Int, lecture: Int, texte: Boolean = false): Resultat {
+        val r = essayer(ctx, corps, connexion, lecture, texte)
+        if (r.code != 429) return r
+        // Tout est a sa limite : si un modele se libere dans moins de 20 s, on attend puis on reessaie une fois.
+        val now = System.currentTimeMillis()
+        val prochain = pause.values.filter { it > now }.minOrNull() ?: return r
+        val attente = prochain - now
+        if (attente > 20000L) return r
+        Journal.ajouter("Cerveau : j'attends " + (attente / 1000 + 1) + " s")
+        try { Thread.sleep(attente + 300L) } catch (e: InterruptedException) { return r }
+        return essayer(ctx, corps, connexion, lecture, texte)
+    }
+
+    private fun essayer(ctx: Context, corps: JSONObject, connexion: Int, lecture: Int, texte: Boolean): Resultat {
         val tous = candidats(ctx, texte)
         if (tous.isEmpty()) return Resultat(401, "", "")
         var essais = 0

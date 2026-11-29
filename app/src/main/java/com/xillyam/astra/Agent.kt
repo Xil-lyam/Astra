@@ -82,6 +82,7 @@ object Agent {
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
         "Contacts du téléphone : " + listeContacts(ctx) + ". " +
         "Si un nom entendu ressemble à un contact de la liste, utilise le nom exact du contact. Si deux contacts ou plus peuvent correspondre, ou si la demande est trop floue pour agir sans risque (message, appel), ne fais rien et pose une seule question courte pour savoir lequel. " +
+        "Pour Messenger et WhatsApp, la personne n'est pas forcément dans les contacts du téléphone : si un nom est donné, appelle quand même l'outil avec ce nom tel qu'il a été dit (le plus proche des noms exacts connus s'il y en a un qui ressemble), sans dire qu'il n'est pas dans le téléphone et sans demander le nom exact. Seuls les SMS et les appels exigent un contact du téléphone. " +
         "Si la personne corrige ta dernière action (« non », « pas ça », « je voulais dire », « pas lui »), ne répète pas l'ancienne action : refais-la avec la correction en appelant le bon outil. Si l'action d'origine était un message envoyé ou un appel déjà parti, dis-le et demande confirmation avant de la refaire. Si elle dit juste non sans précision, demande ce qu'elle voulait. Les crochets [actions : …] de l'historique sont des notes internes : ne les écris jamais dans tes réponses. " +
         "Mémoire sur la personne : " + Memoire.texte(ctx) + ". Utilise les surnoms pour retrouver le bon contact : dans les outils, mets toujours le nom exact du contact, jamais le surnom. " +
         "Si la personne demande de retenir quelque chose (« retiens que maman c'est... », « souviens-toi que... »), appelle retenir : surnom et contact pour un surnom de contact, fait pour une autre information courte. Si elle demande d'oublier, appelle oublier avec le surnom ou le mot concerné ; pour tout oublier (sujet tout), demande d'abord confirmation. N'enregistre jamais un mot de passe, un code, un numéro de carte ou une information de santé. Si elle corrige un nom que tu avais mal compris, propose une seule fois de retenir la correction. " +
@@ -364,6 +365,18 @@ object Agent {
             Regex("(écran|ecran|téléphone|telephone|déverrouill|deverrouill)", RegexOption.IGNORE_CASE).containsMatchIn(texte) &&
             Regex("(c'est|c est|retiens|retenir|enregistre|mémorise|memorise|souviens|note)", RegexOption.IGNORE_CASE).containsMatchIn(texte)) {
             return "Pour ta sécurité, je ne retiens pas ton code à la voix. Tape-le dans les paramètres, au champ code PIN de l'écran."
+        }
+        // Ordre simple « ouvre <appli> » : pas besoin de l'IA (marche meme si les modeles gratuits sont a leur limite).
+        val simple = Regex("^(?:\\p{L}+[,.]?\\s+)?(?:ouvre|ouvrir|lance|lancer)\\s+(?:l'appli(?:cation)?\\s+|l'|le |la )?(\\p{L}{3,20}(?: \\p{L}{3,20})?)\\s*[.!]?$", RegexOption.IGNORE_CASE).find(texte.trim())
+        if (simple != null) {
+            val nomAppli = simple.groupValues[1]
+            if (!Regex("^(message|messages|discussion|conversation|photo|photos|musique)").containsMatchIn(nomAppli.lowercase())) {
+                val rep0 = try { AppLauncher.ouvrir(ctx, nomAppli) } catch (e: Exception) { "" }
+                if (rep0.startsWith("J'ouvre")) {
+                    Journal.ajouter("[ouvrir_appli] " + rep0)
+                    return rep0
+                }
+            }
         }
         LireMessages.lu = false
         val msgs = JSONArray()
