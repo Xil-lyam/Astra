@@ -367,9 +367,9 @@ object Agent {
             return "Pour ta sécurité, je ne retiens pas ton code à la voix. Tape-le dans les paramètres, au champ code PIN de l'écran."
         }
         // Ordre simple « ouvre <appli> » : pas besoin de l'IA (marche meme si les modeles gratuits sont a leur limite).
-        val simple = Regex("^(?:\\p{L}+[,.]?\\s+)?(?:ouvre|ouvrir|lance|lancer)\\s+(?:l'appli(?:cation)?\\s+|l'|le |la )?(\\p{L}{3,20}(?: \\p{L}{3,20})?)\\s*[.!]?$", RegexOption.IGNORE_CASE).find(texte.trim())
+        val simple = OuvrirAppli.extraire(texte)
         if (simple != null) {
-            val nomAppli = simple.groupValues[1]
+            val nomAppli = simple
             if (!Regex("^(message|messages|discussion|conversation|photo|photos|musique)").containsMatchIn(nomAppli.lowercase())) {
                 val rep0 = try { AppLauncher.ouvrir(ctx, nomAppli) } catch (e: Exception) { "" }
                 if (rep0.startsWith("J'ouvre")) {
