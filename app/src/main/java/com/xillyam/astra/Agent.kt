@@ -384,6 +384,7 @@ object Agent {
                 }
             }
         }
+        PhrasesRatees.noter(ctx, texte, "ia")
         LireMessages.lu = false
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content", systeme(ctx)))
@@ -453,6 +454,7 @@ object Agent {
             return "Je n'ai pas compris, peux-tu répéter ?"
         }
 
+        if (echecs.isNotEmpty()) PhrasesRatees.noter(ctx, texte, "echec : " + echecs.joinToString(" | ").take(120))
         val corrige = if (echecs.isNotEmpty()) (bons.joinToString(" ") + " " + suiteEchec(ctx, cle, texte, echecs.joinToString(" | "))).trim() else reponse
         val final = if (corrige.isBlank()) "Je n'ai pas compris." else corrige
         hist.add(Pair("user", texte))
