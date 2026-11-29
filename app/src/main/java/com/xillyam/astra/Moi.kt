@@ -231,11 +231,169 @@ object Moi {
         }
         return null
     }
+
+    private val REMPLI = setOf(
+        "le", "la", "l", "les", "a", "au", "aux", "mon", "ma", "mes", "un", "une", "moi", "me", "s", "il", "te",
+        "plait", "stp", "svp", "vite", "pour", "sur", "tout", "suite", "maintenant", "numero",
+        "sms", "texto", "textos", "message", "messages", "texte", "whatsapp", "watsap", "whatsap", "ouatsap",
+        "messenger", "messager", "facebook", "envoie", "envoyer", "envoi", "ecris", "ecrire", "ecrit",
+        "appelle", "appeler"
+    )
+    private val ALIAS_APPLI = mapOf(
+        "watsap" to "WhatsApp", "whatsap" to "WhatsApp", "ouatsap" to "WhatsApp", "whatsapp" to "WhatsApp",
+        "youtub" to "YouTube", "youtube" to "YouTube", "tiktok" to "TikTok", "snapchat" to "Snapchat",
+        "instagram" to "Instagram", "insta" to "Instagram", "messenger" to "Messenger",
+        "messager" to "Messenger", "telegram" to "Telegram", "spotify" to "Spotify",
+        "netflix" to "Netflix", "gmail" to "Gmail", "chrome" to "Chrome"
+    )
+
+    private fun contactDe(l: List<String>): String {
+        val coupe = setOf("sur", "dis", "disant", "que", "qu", "en", "avec", "et")
+        val r = ArrayList<String>()
+        for (w in l) {
+            if (w in coupe) break
+            if (w in REMPLI) continue
+            r.add(w)
+        }
+        return r.joinToString(" ")
+    }
+
+    private fun texteMessage(texte: String): String {
+        val m = Regex("(?i)\\b(?:dis[- ]?lui|dis[- ]?leur|en disant|qui dit|disant)\\s*(?:que\\s+|qu['’]\\s*)?(.+)$")
+            .find(texte.trim())
+        return m?.groupValues?.get(1)?.trim() ?: ""
+    }
+
+    /** Duree en secondes : "dix minutes", "une heure et demie", "un quart d'heure". */
+    private fun duree(t: List<String>): Int? {
+        if (t.contains("quart") && t.contains("heure")) return 900
+        if (t.zipWithNext().any { it.first.startsWith("demi") && it.second.startsWith("heure") }) return 1800
+        var total = 0
+        var cur = 0
+        var last = 0
+        var vu = false
+        var k = 0
+        while (k < t.size) {
+            val w = t[k]
+            val d = w.toIntOrNull()
+            val unite = when {
+                w.startsWith("heure") -> 3600
+                w.startsWith("minute") || w == "min" -> 60
+                w.startsWith("seconde") || w == "sec" -> 1
+                else -> 0
+            }
+            if (d != null) cur = d
+            else if (w == "quatre" && k + 1 < t.size && t[k + 1].startsWith("vingt")) { cur += 80; k++ }
+            else if (NOMBRES[w] != null) cur += NOMBRES[w]!!
+            else if (w == "un" || w == "une") cur += 1
+            else if (unite > 0) {
+                total += (if (cur == 0) 1 else cur) * unite
+                cur = 0; last = unite; vu = true
+            } else if ((w == "demie" || w == "demi") && last > 0) { total += last / 2; vu = true }
+            k++
+        }
+        return if (vu && total > 0) total else null
+    }
+
+    /** Ordres qui contiennent un contact, un numero, une duree, une heure ou un nom d'appli. */
+    private fun social(texte: String, t: List<String>): Pair<String, JSONObject>? {
+        if (t.isEmpty()) return null
+        fun a(vararg m: String) = t.any { it in m }
+        val j = t.joinToString(" ")
+
+        // Appli aux noms approchants
+        if (t.size >= 2 && t[0] in setOf("ouvre", "ouvrir", "lance", "lancer")) {
+            val nom = t.drop(1).filter { it !in setOf("le", "la", "l", "les", "mon", "ma") }.joinToString("")
+            ALIAS_APPLI[nom]?.let { return Pair("ouvrir_appli", JSONObject().put("nom", it)) }
+        }
+
+        // Minuteur
+        if (a("minuteur", "timer", "chrono") || j.contains("compte a rebours")) {
+            val d = duree(t) ?: return null
+            return Pair("minuteur", JSONObject().put("secondes", d))
+        }
+
+        // Alarme
+        if (a("alarme", "reveil", "reveille") && !a("volume", "sonnerie")) {
+            var h: Int? = null
+            var mi = 0
+            val m = Regex("(\\d{1,2})\\s*(?:h|heures?|:)\\s*(\\d{2})?").find(texte.lowercase())
+            if (m != null) {
+                h = m.groupValues[1].toInt()
+                val g = m.groupValues[2]
+                mi = if (g.isNotEmpty()) g.toInt() else if (a("demie", "demi")) 30 else if (a("quart")) 15 else 0
+            } else if (a("midi")) {
+                h = 12
+            } else {
+                val idx = t.indexOfFirst { it.startsWith("heure") }
+                if (idx > 0) {
+                    h = nombre(t.subList(maxOf(0, idx - 3), idx))
+                    val rest = t.drop(idx + 1)
+                    if (rest.contains("moins") && rest.contains("quart")) { h = (h ?: 0) - 1; mi = 45 }
+                    else if (rest.contains("demie") || rest.contains("demi")) mi = 30
+                    else if (rest.contains("quart")) mi = 15
+                    else mi = nombre(rest.take(3)) ?: 0
+                }
+            }
+            if (h == null || h < 0 || h > 23 || mi < 0 || mi > 59) return null
+            return Pair("alarme", JSONObject().put("heure", h).put("minute", mi))
+        }
+
+        // Appeler un contact ou un numero (l'appel reste a confirmer)
+        val coup = a("coup") && a("fil")
+        if (t[0] in setOf("appelle", "appeler", "telephone", "contacte") || coup) {
+            val rest = if (coup) t.drop(t.indexOfLast { it == "a" || it == "au" } + 1) else t.drop(1)
+            val r2 = rest.filter { it !in setOf("le", "la", "numero", "au", "et") }
+            val chiffres = r2.isNotEmpty() && r2.all { w -> w.all { c -> c.isDigit() } || NOMBRES.containsKey(w) }
+            if (chiffres)
+                return Pair("appeler", JSONObject().put("contact", "").put("numero", r2.joinToString(" ")))
+            val c = contactDe(rest)
+            if (c.isEmpty()) return null
+            return Pair("appeler", JSONObject().put("contact", c).put("numero", ""))
+        }
+
+        // Ecrire a quelqu'un : application obligatoire
+        if (a("envoie", "envoyer", "envoi", "ecris", "ecrire", "ecrit") &&
+            !a("photo", "photos", "capture", "video", "musique", "position")) {
+            val wa = a("whatsapp", "watsap", "whatsap", "ouatsap")
+            val mess = a("messenger", "messager", "facebook")
+            val sms = a("sms", "texto", "textos") || j.contains("message texte")
+            val outil = when {
+                wa -> "envoyer_whatsapp"
+                mess -> "envoyer_message"
+                sms -> "envoyer_sms"
+                else -> null
+            }
+            if (outil != null) {
+                val i = t.indexOfFirst { it == "a" || it == "au" || it == "aux" }
+                val c = contactDe(if (i >= 0) t.drop(i + 1) else t.drop(1))
+                if (c.isNotEmpty())
+                    return Pair(outil, JSONObject().put("contact", c).put("message", texteMessage(texte)))
+            }
+        }
+
+        // Lire les messages
+        if (a("lis", "lit", "lire", "lisez") && a("message", "messages", "sms", "texto", "textos") &&
+            !a("ecris", "envoie")) {
+            val i = t.indexOfFirst { it in setOf("de", "d", "par") }
+            val c = if (i >= 0) contactDe(t.drop(i + 1)) else ""
+            val appli = when {
+                a("whatsapp", "watsap", "whatsap", "ouatsap") -> "whatsapp"
+                a("messenger", "messager", "facebook") -> "messenger"
+                a("sms", "texto", "textos") -> "sms"
+                else -> ""
+            }
+            return Pair("lire_messages", JSONObject()
+                .put("contact", c).put("nombre", nombre(t) ?: 2).put("appli", appli))
+        }
+        return null
+    }
+
     /** Retourne la phrase à dire, ou null si ce n'est pas pour moi. */
     fun traiter(ctx: Context, texte: String): String? {
         val t = tokens(texte)
         if (t.isEmpty() || t.size > 14) return null
-        val choix = decider(ctx, t) ?: return null
+        val choix = social(texte, t) ?: decider(ctx, t) ?: return null
         if (interdit(ctx, Normaliser.nettoyer(texte), choix.first)) return null
         return Agent.faire(ctx, choix.first, choix.second)
     }
