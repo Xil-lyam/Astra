@@ -415,13 +415,16 @@ object Musique {
             val rates = ArrayList<String>()
             val premier = liste.size
             val lancer = !lit && !enPause
+            val ambigus = ArrayList<Pair<String, List<Piste>>>()
             for (d in propres) {
-                val p = trouver(c, d)
-                if (p == null) {
+                val cands = candidats(c, d)
+                if (cands.isEmpty()) {
                     rates.add(d)
+                } else if (cands.size == 1 || !Settings.canDrawOverlays(c)) {
+                    liste.add(cands[0])
+                    ajoutes.add(cands[0].nom())
                 } else {
-                    liste.add(p)
-                    ajoutes.add(p.nom())
+                    ambigus.add(Pair(d, cands))
                 }
             }
             version++
@@ -445,8 +448,90 @@ object Musique {
                 }
             }
             if (rates.isNotEmpty()) sb.append("Je n'ai pas trouvé " + rates.joinToString(", ") + ". ")
+            if (ambigus.isNotEmpty()) {
+                synchronized(enAttente) {
+                    enAttente.clear()
+                    enAttente.addAll(ambigus)
+                }
+                montrerSuivant(c)
+                sb.append("J'ai trouvé plusieurs morceaux pour " + ambigus[0].first + ", choisis dans la fenêtre. ")
+            }
             return sb.toString().trim()
         }
+    }
+
+    // ---------- choix quand plusieurs morceaux correspondent ----------
+
+    private val enAttente = ArrayList<Pair<String, List<Piste>>>()
+    @Volatile private var choixCourant: List<Piste> = emptyList()
+
+    private fun trouverTous(pistes: List<Piste>, requete: String): List<Piste> {
+        val reqNorm = AstraAccess.norm(requete)
+        val mots = reqNorm.split(" ").filter { it.length >= 2 && it !in MOTS_VIDES }
+        if (mots.isEmpty()) return emptyList()
+        val notes = ArrayList<Pair<Piste, Double>>()
+        for (p in pistes) {
+            val s = score(mots, reqNorm, p)
+            if (s >= MIN_SCORE) notes.add(Pair(p, s))
+        }
+        notes.sortByDescending { it.second }
+        val vus = HashSet<String>()
+        val r = ArrayList<Piste>()
+        for (n in notes) {
+            val p = n.first
+            val cle = p.titreNet + "|" + AstraAccess.norm(p.artiste) + "|" + (p.duree / 2000)
+            if (vus.add(cle)) r.add(p)
+            if (r.size >= 12) break
+        }
+        return r
+    }
+
+    // Tous les morceaux qui correspondent a la demande, les meilleurs d'abord, sans doublons exacts.
+    fun candidats(c: Context, requete: String): List<Piste> {
+        val a = trouverTous(index(c, false), requete)
+        return if (a.isNotEmpty()) a else trouverTous(index(c, true), requete)
+    }
+
+    fun montrerSuivant(c: Context) {
+        val x = synchronized(enAttente) { if (enAttente.isEmpty()) null else enAttente.removeAt(0) }
+        if (x == null) {
+            choixCourant = emptyList()
+            MusiqueChoix.masquer()
+            return
+        }
+        choixCourant = x.second
+        MusiqueChoix.afficher(c, x.first, x.second)
+    }
+
+    fun annulerChoix() {
+        synchronized(enAttente) { enAttente.clear() }
+        choixCourant = emptyList()
+        MusiqueChoix.masquer()
+    }
+
+    fun choisir(ctx: Context, p: Piste): String {
+        val c = ctx.applicationContext
+        ctxApp = c
+        val rep = synchronized(this) {
+            val lancer = !lit && !enPause
+            liste.add(p)
+            version++
+            if (lancer) {
+                if (jouerIndex(liste.size - 1)) "Je lance " + p.nom() + "." else "Je n'ai pas pu lancer la musique."
+            } else {
+                "Ajouté à la liste : " + p.nom() + "."
+            }
+        }
+        if (Settings.canDrawOverlays(c)) MusiqueFenetres.afficher(c)
+        montrerSuivant(c)
+        return rep
+    }
+
+    fun choisirNumero(ctx: Context, n: Int): String {
+        val l = choixCourant
+        if (l.isEmpty()) return "Il n'y a pas de choix en cours."
+        if (n < 1 || n > l.size) return "Je ne trouve pas ce numéro dans la fenêtre."
+        return choisir(ctx, l[n - 1])
     }
 
     fun retirerJson(ctx: Context, a: JSONObject): String {

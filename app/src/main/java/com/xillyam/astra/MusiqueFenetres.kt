@@ -183,6 +183,7 @@ object MusiqueFenetres {
             setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 10))
         }
 
+        Transparence.enregistrer(c, fond)
         val entete = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val t = TextView(c).apply {
             textSize = 15f
@@ -231,6 +232,7 @@ object MusiqueFenetres {
         r.addView(entete)
         r.addView(ligne)
         r.addView(sv)
+        r.addView(Transparence.curseur(c))
 
         val p = WindowManager.LayoutParams(
             prefs.getInt("mf_w", (dm.widthPixels * 0.82f).toInt()),
@@ -279,16 +281,29 @@ object MusiqueFenetres {
             val lc = conteneurListe ?: return
             lc.removeAllViews()
             noms.forEachIndexed { i, n ->
-                lc.addView(TextView(c).apply {
+                val ligneT = LinearLayout(c).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                ligneT.addView(TextView(c).apply {
                     text = (i + 1).toString() + ". " + n
                     textSize = 14f
                     setTextColor(if (i == cur) 0xFFFFD27A.toInt() else 0xFFBFE3FF.toInt())
                     setPadding(dp(c, 6), dp(c, 7), dp(c, 6), dp(c, 7))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
                         Thread { Musique.lireIndex(i) }.start()
                         ui.postDelayed({ majTexte() }, 500L)
                     }
                 })
+                ligneT.addView(Icone(c, I_CROIX).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(c, 34), dp(c, 34))
+                    setOnClickListener {
+                        Thread { Musique.retirerNumero(i + 1) }.start()
+                        ui.postDelayed({ majTexte() }, 500L)
+                    }
+                })
+                lc.addView(ligneT)
             }
         }
     }

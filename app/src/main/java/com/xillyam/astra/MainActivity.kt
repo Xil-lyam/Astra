@@ -137,6 +137,7 @@ class MainActivity : Activity() {
             setStroke(dp(1), Color.parseColor("#6670E8FF"))
             cornerRadius = dp(18).toFloat()
         }
+        Transparence.enregistrer(this, card.background as GradientDrawable)
         card.elevation = dp(8).toFloat()
         val titre = TextView(this).apply {
             textSize = 10f
@@ -310,6 +311,7 @@ class MainActivity : Activity() {
             setStroke(dp(1), Color.parseColor("#99FFB74D"))
             cornerRadius = dp(18).toFloat()
         }
+        Transparence.enregistrer(this, card.background as GradientDrawable)
         card.elevation = dp(10).toFloat()
         val titre = TextView(this).apply {
             text = "PHOTO · que veux-tu en faire ?"
@@ -389,6 +391,7 @@ class MainActivity : Activity() {
             setStroke(dp(1), Color.parseColor("#5570E8FF"))
             cornerRadius = dp(18).toFloat()
         }
+        Transparence.enregistrer(this, pan.background as GradientDrawable)
         pan.elevation = dp(8).toFloat()
 
         val titre = TextView(this).apply {
@@ -713,6 +716,14 @@ class MainActivity : Activity() {
         val acces = bouton("ACTIVER L'ACCESSIBILITÉ") {
             startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
+        val etiqTransp = TextView(this).apply {
+            text = "OPACITÉ DES FENÊTRES"
+            textSize = 11f
+            setTextColor(Color.parseColor("#3C7A86"))
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(24), 0, dp(6))
+        }
+        val curTransp = Transparence.curseur(this, false)
         panneau = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
@@ -733,6 +744,8 @@ class MainActivity : Activity() {
             addView(enreg, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
             addView(note)
             addView(acces, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
+            addView(etiqTransp)
+            addView(curTransp)
             addView(etiqNoms)
             addView(noms, LinearLayout.LayoutParams(-1, dp(110)))
         }
