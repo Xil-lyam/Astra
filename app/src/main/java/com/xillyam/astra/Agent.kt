@@ -359,8 +359,10 @@ object Agent {
         return "Je ne sais pas faire ça."
     }
 
-    fun executer(ctx: Context, cle: String, texte0: String): String {
-        Interprete.traiter(cle, texte0)?.let { return it }
+    const val PAS_LOCAL = "@@pas_local@@"
+
+    fun executer(ctx: Context, cle: String, texte0: String, localSeul: Boolean = false): String {
+        if (!localSeul) Interprete.traiter(cle, texte0)?.let { return it }
         // Raccourcis vocaux (« quand je dis X c'est Y ») : appris ici, appliques avant toutes les regles.
         val repAlias = try { Alias.apprendre(ctx, texte0) } catch (e: Exception) { null }
         if (repAlias != null) {
@@ -431,6 +433,7 @@ object Agent {
                 }
             }
         }
+        if (localSeul) return PAS_LOCAL
         PhrasesRatees.noter(ctx, texte, "ia")
         LireMessages.lu = false
         val msgs = JSONArray()

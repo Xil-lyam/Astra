@@ -302,14 +302,41 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         return if (s.isNotEmpty()) s else BuildConfig.GROQ_KEY
     }
 
-    private fun traiter(pcm: ByteArray) {
-        val texte = transcrire(pcm).trim()
+    private fun traiter(pcm: ByteArray, forcerWhisper: Boolean = false) {
+        val loc = if (forcerWhisper) "" else try { Local.texte(pcm) ?: "" } catch (e: Exception) { "" }
+        if (loc.isNotBlank() && Messagerie.etape == 0) {
+            val nl = Ordres.norm(loc)
+            val courte = nl.split(" ").size <= 6
+            val appeleL = APPEL.containsMatchIn(nl)
+            if (courte && (appeleL || (!pause && System.currentTimeMillis() - dernier < 60000))) {
+                if (Ordres.arret(nl)) {
+                    Journal.ajouter("Toi : " + loc)
+                    Journal.ajouter("Arrêt")
+                    actif = false
+                    stopSelf()
+                    return
+                }
+                if (Ordres.pause(nl)) {
+                    if (pause) return
+                    pause = true
+                    dernier = 0L
+                    Journal.ajouter("Toi : " + loc)
+                    val m = "D'accord, je me mets en pause. Dis Astra pour reprendre."
+                    Journal.ajouter("Astra : " + m)
+                    parler(m)
+                    return
+                }
+            }
+        }
+        val localSeul = loc.isNotBlank() && Messagerie.etape == 0 && Interprete.langue == null &&
+            loc.trim().split(Regex("\\s+")).size <= 10
+        val texte = (if (localSeul) loc else transcrire(pcm)).trim()
         if (texte.length < 2) return
         val bas = texte.lowercase(Locale.FRENCH)
         if (bas.contains("sous-titr") || bas.contains("merci d'avoir") || bas.contains("amara.org") ||
             (bas.contains("abonn") && (bas.contains("chaîne") || bas.contains("chaine"))) ||
             bas.contains("pour ne manquer aucune")) return
-        if (Messagerie.etape != 0 && !ARRET.containsMatchIn(bas)) {
+        if (Messagerie.etape != 0 && !Ordres.arret(bas)) {
             if (System.currentTimeMillis() - Messagerie.t > 60000) {
                 Messagerie.annuler()
             } else {
@@ -336,13 +363,13 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                 return
             }
         }
-        val veutPause = Regex("\\b(pause|pauses|veille)\\b").containsMatchIn(bas)
+        val veutPause = Ordres.pause(bas)
         if (pause) {
             if (!APPEL.containsMatchIn(bas)) {
                 Journal.ajouter("(pause) " + texte)
                 return
             }
-            if (ARRET.containsMatchIn(bas)) {
+            if (Ordres.arret(bas)) {
                 pause = false
             } else if (veutPause) {
                 return
@@ -389,7 +416,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             parler("C'est fermé.")
             return
         }
-        if (ARRET.containsMatchIn(bas)) {
+        if (Ordres.arret(bas)) {
             Journal.ajouter("Arrêt")
             actif = false
             stopSelf()
@@ -397,7 +424,11 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         }
         Etat.reflechit = true
         ordreAgent = ""
-        val reponse = try { Agent.executer(this, cle(), texte) } finally { Etat.reflechit = false }
+        val reponse = try { Agent.executer(this, cle(), texte, localSeul) } finally { Etat.reflechit = false }
+        if (reponse == Agent.PAS_LOCAL) {
+            traiter(pcm, true)
+            return
+        }
         val ordre = ordreAgent
         ordreAgent = ""
         if (ordre == "eteindre") {
