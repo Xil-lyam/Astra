@@ -435,7 +435,7 @@ object Agent {
                 }
             }
         }
-        if (localSeul) return Hors.repondre(ctx, texte0) ?: PAS_LOCAL
+        if (localSeul) { val rl = Hors.repondre(ctx, texte0); if (rl != null) return rl; if (Mode.eco(ctx)) PhrasesRatees.noter(ctx, texte0, "eco"); return PAS_LOCAL }
         PhrasesRatees.noter(ctx, texte, "ia")
         LireMessages.lu = false
         val msgs = JSONArray()
