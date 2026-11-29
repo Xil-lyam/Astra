@@ -56,6 +56,11 @@ object Cerveau {
     // Cle : « fournisseur|modele » ou « fournisseur|*|cle ». Valeur : fin de pause (ms).
     private val pause = ConcurrentHashMap<String, Long>()
     private var dernierCodeVu = 429
+    @Volatile var bloque = false
+    fun enPause(): Int {
+        val now = System.currentTimeMillis()
+        return pause.values.count { it > now }
+    }
 
     private var orListe: List<String> = emptyList()
     private var orDate = 0L
