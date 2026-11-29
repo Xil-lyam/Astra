@@ -91,21 +91,36 @@ object Appris {
             val vide = JSONObject()
             cache = vide
             sauver(ctx, vide)
+            Gabarits.vider(ctx)
             dernierCle = null
             return "J'ai tout oublié de ce que j'avais appris."
         }
         if (cle in ANNULER && recent) {
             val c = dernierCle!!
-            j.remove(c)
-            sauver(ctx, j)
+            if (c.startsWith("gabarit:")) {
+                Gabarits.oublier(ctx, c.removePrefix("gabarit:"))
+            } else {
+                j.remove(c)
+                sauver(ctx, j)
+            }
             dernierCle = null
             return "D'accord, j'oublie cette règle. Dis-moi ce que tu voulais."
         }
-        val e = j.optJSONObject(cle) ?: return null
-        dernierCle = cle
-        dernierT = now
-        val outil = e.optString("outil")
-        val args = e.optJSONObject("args") ?: JSONObject()
+        val e = j.optJSONObject(cle)
+        val outil: String
+        val args: JSONObject
+        if (e != null) {
+            dernierCle = cle
+            dernierT = now
+            outil = e.optString("outil")
+            args = e.optJSONObject("args") ?: JSONObject()
+        } else {
+            val g = Gabarits.trouver(ctx, texte) ?: return null
+            dernierCle = "gabarit:" + g.id
+            dernierT = now
+            outil = g.outil
+            args = g.args
+        }
         if (outil in ENVOIS && faut_confirmer(outil, args)) {
             attOutil = outil
             attArgs = args
@@ -136,5 +151,6 @@ object Appris {
         dernierCle = cle
         dernierT = System.currentTimeMillis()
         Journal.ajouter("[appris] nouvelle règle : " + cle + " -> " + outil)
+        Gabarits.apprendre(ctx, texte, outil, args)
     }
 }
