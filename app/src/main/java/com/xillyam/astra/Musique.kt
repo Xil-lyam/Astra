@@ -501,6 +501,20 @@ object Musique {
 
     // Arrete tout : lecteur, liste, fenetres.
     @Synchronized
+    fun bibliotheque(ctx: Context, filtre: String = ""): String {
+        val c = ctx.applicationContext
+        if (!permission(c)) return "Autorise l'accès à la musique pour Astra dans les réglages du téléphone."
+        val toutes = index(c, true)
+        if (toutes.isEmpty()) return "Je ne vois aucune musique sur le téléphone."
+        val f = AstraAccess.norm(filtre)
+        val sel = if (f.isEmpty()) toutes else toutes.filter { AstraAccess.norm(it.nom()).contains(f) }
+        if (sel.isEmpty()) return "Aucune musique ne correspond à " + filtre + ". J'ai " + toutes.size + " titres au total."
+        val noms = sel.take(40).joinToString("; ") { it.nom() }
+        val reste = if (sel.size > 40) " Et " + (sel.size - 40) + " autres." else ""
+        val tete = if (f.isEmpty()) "J'ai " + toutes.size + " titres. " else "J'ai " + sel.size + " titres qui correspondent sur " + toutes.size + ". "
+        return tete + noms + "." + reste
+    }
+
     fun liberer() {
         try {
             mp?.setOnCompletionListener(null)

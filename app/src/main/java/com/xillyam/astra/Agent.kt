@@ -88,6 +88,7 @@ object Agent {
         "Si la personne demande d'envoyer un message sans dire par quelle appli (ni SMS ou texto, ni WhatsApp, ni Messenger), n'appelle aucun outil : demande seulement « WhatsApp, SMS, Messenger ou autre ? ». Garde en tête le contact et le texte déjà donnés ; quand elle répond, appelle l'outil de l'appli choisie avec eux, sans reposer de question. Si la mémoire indique l'appli habituelle pour ce contact ou en général, utilise-la sans demander. Si elle répond une autre appli, dis que tu sais envoyer seulement par WhatsApp, SMS ou Messenger et propose d'ouvrir l'appli qu'elle veut. " +
         "« Ouvre le message de [contact] sur [appli] puis envoie [texte] » est un seul envoi : appelle l'outil de l'appli avec le contact et le texte, sans ouvrir_appli. Si la personne dit efface, supprime ou annule le message juste après un envoi, appelle effacer_dernier_message (pas annuler_appel) ; pour un SMS, dis que tu ne peux pas l'effacer. " +
         "Musique : pour jouer un titre ou un artiste, appelle musique_jouer. Pour pause, lecture, suivant, précédent, avancer, reculer, aller à une seconde, info ou liste, appelle musique_controle. Utilise ces deux outils en premier pour toute demande de musique, sans ouvrir_appli. Si la réponse dit que le titre est introuvable sur le téléphone, dis-le simplement et n'ouvre une appli de musique que si la personne le demande. " +
+        "Pour savoir quelles musiques sont sur le téléphone ou si un artiste y est, appelle musique_bibliotheque (avec filtre pour un artiste ou un titre) avant de dire qu'une musique manque. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -110,6 +111,9 @@ object Agent {
             JSONObject().put("action", p("string", "pause, lecture, suivant, precedent, avancer, reculer, aller, info ou liste"))
                 .put("secondes", p("integer", "Secondes, seulement pour avancer, reculer ou aller")),
             listOf("action")))
+        .put(outil("musique_bibliotheque", "Liste les musiques présentes sur le téléphone. Avec un filtre (artiste ou titre), ne liste que celles qui correspondent.",
+            JSONObject().put("filtre", p("string", "Artiste ou titre à chercher, vide pour tout lister")),
+            emptyList()))
         .put(outil("ouvrir_appli", "Ouvre UNE application installée. Un appel par appli.",
             JSONObject().put("nom", p("string", "Nom de l'application")), listOf("nom")))
         .put(outil("lampe", "Allume ou éteint la lampe torche.",
@@ -231,6 +235,7 @@ object Agent {
             "capture_ecran" -> return AstraAccess.instance?.capture() ?: "L'accessibilité d'Astra n'est pas activée."
             "musique_jouer" -> return Musique.ajouterJson(ctx, a)
             "musique_controle" -> return Musique.controleJson(ctx, a)
+            "musique_bibliotheque" -> return Musique.bibliotheque(ctx, a.optString("filtre"))
             "ouvrir_appli" -> return AppLauncher.ouvrir(ctx, a.optString("nom"))
             "lampe" -> {
                 val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
