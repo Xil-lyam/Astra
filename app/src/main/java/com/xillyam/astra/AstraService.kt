@@ -97,9 +97,6 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             return
         }
         tts?.setLanguage(Locale.FRENCH)
-        tts?.setPitch(0.85f)
-        Journal.ajouter("Voix : " + (tts?.voices?.filter { it.locale.language == "fr" }?.joinToString { it.name } ?: ""))
-        tts?.setSpeechRate(1.0f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { Etat.parle = true }
             override fun onDone(utteranceId: String?) { finirParole() }
@@ -123,21 +120,6 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         parler("Astra prête")
     }
 
-    private fun appliquerVoix() {
-        try {
-            val g = getSharedPreferences("astra_voix", MODE_PRIVATE).getString("genre", "") ?: ""
-            if (g.isEmpty()) return
-            val codes = if (g == "f") listOf("fra", "frc") else listOf("frb", "frd")
-            val v = tts?.voices?.firstOrNull { x -> x.locale.language == "fr" && codes.any { x.name.contains("-x-" + it) } }
-            if (v != null) {
-                tts?.setVoice(v)
-                tts?.setPitch(1.0f)
-            } else {
-                tts?.setPitch(if (g == "f") 1.25f else 0.8f)
-            }
-        } catch (e: Exception) { }
-    }
-
     private fun finirParole() {
         Etat.parle = false
         finParle = System.currentTimeMillis()
@@ -149,7 +131,6 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         debutParle = System.currentTimeMillis()
         parle = true
         tts?.setLanguage(if (Interprete.parleCible) Interprete.locale() else Locale.FRENCH)
-        if (!Interprete.parleCible) appliquerVoix()
         Interprete.parleCible = false
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "astra")
     }
@@ -395,15 +376,6 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         Photos.parole = { t -> dernier = System.currentTimeMillis(); Thread { parler(t) }.start() }
         if (Regex("""(laisse|garde|épingle|epingle)[- a-z]{0,6}(ça|ca|cela|ceci)($|[ ,.!])""").containsMatchIn(bas)) {
             val m = if (Cartes.epingler()) "D'accord, je la laisse là." else "Il n'y a rien à garder."
-            dernier = System.currentTimeMillis()
-            Journal.ajouter("Astra : " + m)
-            parler(m)
-            return
-        }
-        if (Regex("""voix[- a-zéèê']{0,12}(féminine|feminine|femme|masculine|homme)""").containsMatchIn(bas)) {
-            val f = Regex("""(féminine|feminine|femme)""").containsMatchIn(bas)
-            getSharedPreferences("astra_voix", MODE_PRIVATE).edit().putString("genre", if (f) "f" else "m").apply()
-            val m = if (f) "Voilà, voix féminine." else "Voilà, voix masculine."
             dernier = System.currentTimeMillis()
             Journal.ajouter("Astra : " + m)
             parler(m)
