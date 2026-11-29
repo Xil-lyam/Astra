@@ -157,6 +157,8 @@ object Suggestions {
         if (dit.length < 4 || connu.length < 4) return false
         if (connu.length >= 5 && dit.startsWith(connu)) return true
         if (dit.length >= 5 && connu.length >= 5 && abs(dit.length - connu.length) <= 1 && distance(dit, connu) <= 1) return true
+        if (connu.length >= 6 && dit.length >= 6 && dit.endsWith(connu)) return true
+        if (connu.length >= 8 && dit.length >= 8 && abs(dit.length - connu.length) <= 2 && distance(dit, connu) <= 2) return true
         return false
     }
 
