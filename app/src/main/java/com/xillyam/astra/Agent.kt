@@ -369,7 +369,7 @@ object Agent {
             Journal.ajouter("[alias] " + repAlias)
             return repAlias
         }
-        val texte = Nombres.convertirBrut(try { Alias.appliquer(ctx, texte0) } catch (e: Exception) { texte0 })
+        val texte = Corrections.appliquer(Nombres.convertirBrut(try { Alias.appliquer(ctx, texte0) } catch (e: Exception) { texte0 }))
         val dmRoot = ctx.resources.displayMetrics
         val repRoot = try { RootControl.traiter(ctx, texte, dmRoot.widthPixels, dmRoot.heightPixels) } catch (e: Exception) { null }
         if (repRoot != null) {
