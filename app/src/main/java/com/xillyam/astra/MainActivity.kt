@@ -737,6 +737,14 @@ class MainActivity : Activity() {
             setTextColor(CYAN)
             typeface = Typeface.MONOSPACE
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener {
+                requestFocus()
+                val imm = this@MainActivity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                    as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(this, 0)
+            }
         }
         val btnPin = bouton("ENREGISTRER LE CODE") {
             val v = champPin.text.toString().trim()
@@ -758,7 +766,7 @@ class MainActivity : Activity() {
             champPin.hint = "Aucun code enregistré"
             Toast.makeText(this, "Code effacé", Toast.LENGTH_SHORT).show()
         }
-        panneau = LinearLayout(this).apply {
+        val contenu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
@@ -766,10 +774,7 @@ class MainActivity : Activity() {
             ).apply {
                 setStroke(dp(1), Color.parseColor("#4C8FCF"))
             }
-            elevation = dp(18).toFloat()
-            setPadding(dp(20), dp(60), dp(20), dp(20))
-            translationX = -dp(300).toFloat()
-            isClickable = true
+            setPadding(dp(20), dp(60), dp(20), dp(320))
             addView(titreP)
             addView(etiquette)
             addView(cle)
@@ -787,6 +792,20 @@ class MainActivity : Activity() {
             addView(etiqNoms)
             addView(noms, LinearLayout.LayoutParams(-1, dp(110)))
         }
+        panneau = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = contenu.background
+            elevation = dp(18).toFloat()
+            translationX = -dp(300).toFloat()
+            isClickable = true
+            addView(ScrollView(this@MainActivity).apply {
+                isVerticalScrollBarEnabled = false
+                isFillViewport = false
+                addView(contenu)
+            }, LinearLayout.LayoutParams(-1, -1))
+        }
+        contenu.background = null
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         voile = View(this).apply {
             setBackgroundColor(Color.argb(160, 0, 0, 0))
             alpha = 0f
