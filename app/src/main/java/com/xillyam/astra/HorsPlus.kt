@@ -33,7 +33,7 @@ object HorsPlus {
             val n = n0.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ")
             return decaler(n) ?: joursAvant(n) ?: pourcentage(n) ?: maths(n) ?: tva(n)
                 ?: conversion(n) ?: capitale(n) ?: stockage(n) ?: reseau(ctx, n)
-                ?: photos(ctx, n) ?: fenetres(ctx, n)
+                ?: photos(ctx, n) ?: fenetres(ctx, n) ?: musiqueSaut(ctx, n) ?: recherche(ctx, n)
         } catch (e: Exception) { }
         return null
     }
@@ -257,5 +257,30 @@ object HorsPlus {
         if (Regex("\\b(retrecis|reduis|diminue|plus petites?)\\b").containsMatchIn(n))
             return Fenetres.taille(ctx, "reduire", 20)
         return null
+    }
+
+    private fun musiqueSaut(ctx: Context, n: String): String? {
+        if (n.length > 60) return null
+        val m = Regex("\\b(avance|avancer|recule|reculer)\\b.*?(\\d{1,3}) ?(secondes?|sec|minutes?|min)\\b").find(n) ?: return null
+        var sec = m.groupValues[2].toInt()
+        if (m.groupValues[3].startsWith("min")) sec *= 60
+        val action = if (m.groupValues[1].startsWith("avanc")) "avancer" else "reculer"
+        val a = org.json.JSONObject().put("action", action).put("secondes", sec)
+        return Musique.controleJson(ctx, a)
+    }
+
+    private fun recherche(ctx: Context, n: String): String? {
+        if (Regex("musique|morceau|chanson|titre|contact|photo|message|appel").containsMatchIn(n)) return null
+        val m = Regex("^(?:astra )?(?:cherche|recherche|google|googlise)(?: moi)? (.+)$").find(n) ?: return null
+        var q = m.groupValues[1].trim()
+        for (p in listOf("sur internet ", "sur google ", "sur le web ", "pour ")) q = q.removePrefix(p)
+        for (p in listOf(" sur internet", " sur google", " sur le web")) q = q.removeSuffix(p)
+        q = q.trim()
+        if (q.length < 2) return null
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW,
+            android.net.Uri.parse("https://www.google.com/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(i)
+        return "Je cherche " + q + "."
     }
 }
