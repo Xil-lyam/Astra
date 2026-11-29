@@ -45,6 +45,8 @@ object Hors {
                 val ech = i?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
                 if (niv >= 0 && ech > 0) return "Il te reste " + (niv * 100 / ech) + " pour cent de batterie."
             }
+            val act = actions(ctx, n)
+            if (act != null) return act
             val calc = calcul(n)
             if (calc != null) return calc
             if (n.contains("blague")) return blagues.random()
@@ -55,6 +57,44 @@ object Hors {
                     return "Salut ! Je suis hors ligne, mais je t'écoute."
             }
         } catch (e: Exception) { }
+        return null
+    }
+
+    private var lampe = false
+
+    private fun actions(ctx: Context, n: String): String? {
+        if (Regex("\\b(lampe|torche|lumiere)\\b").containsMatchIn(n)) {
+            val allume = Regex("\\b(allume|active|mets|met)\\b").containsMatchIn(n)
+            val eteint = Regex("\\b(eteins|eteint|coupe|desactive|arrete)\\b").containsMatchIn(n)
+            if (allume || eteint) {
+                val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+                val id = cm.cameraIdList.firstOrNull {
+                    cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                } ?: return "Je ne trouve pas de lampe sur ce téléphone."
+                lampe = allume && !eteint
+                cm.setTorchMode(id, lampe)
+                return if (lampe) "Lampe allumée." else "Lampe éteinte."
+            }
+        }
+        if (Regex("\\b(volume|son)\\b").containsMatchIn(n)) {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            val st = android.media.AudioManager.STREAM_MUSIC
+            val max = am.getStreamMaxVolume(st)
+            val pc = Regex("(\\d{1,3}) ?(pour cent|%)").find(n)
+            if (pc != null) {
+                val v = pc.groupValues[1].toInt().coerceIn(0, 100)
+                am.setStreamVolume(st, Math.round(max * v / 100f), 0)
+                return "Volume à " + v + " pour cent."
+            }
+            if (Regex("\\b(monte|augmente|plus fort|fort)\\b").containsMatchIn(n)) {
+                am.adjustStreamVolume(st, android.media.AudioManager.ADJUST_RAISE, 0)
+                return "Volume augmenté."
+            }
+            if (Regex("\\b(baisse|diminue|moins fort|doucement)\\b").containsMatchIn(n)) {
+                am.adjustStreamVolume(st, android.media.AudioManager.ADJUST_LOWER, 0)
+                return "Volume baissé."
+            }
+        }
         return null
     }
 
