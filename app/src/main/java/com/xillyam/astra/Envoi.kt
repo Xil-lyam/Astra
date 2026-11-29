@@ -31,7 +31,7 @@ object Envoi {
 
     fun repondre(ctx: Context, n: String, brut: String): String? {
         try {
-            if (n.length > 200 || n.contains("photo")) return null
+            if (n.length > 200 || n.contains("photo") || n.contains("chatgpt") || n.contains("claude")) return null
             var appli = ""
             var sans = n
             val a = APPLI.find(n)
