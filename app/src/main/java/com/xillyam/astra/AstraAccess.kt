@@ -415,6 +415,13 @@ class AstraAccess : AccessibilityService() {
             l.contains("meta ai ou") || l.contains("meta ai or")
     }
 
+    // Le libelle contient le nom complet du contact (evite de choisir un autre contact au meme prenom)
+    private fun correspondComplet(label: String, cible: String): Boolean {
+        val l = norm(label)
+        if (l.isEmpty() || l.startsWith("rechercher") || l.startsWith("search")) return false
+        return l.contains(cible)
+    }
+
     fun envoyerWhatsApp(contact: String, message: String): String {
         val cible = norm(contact)
         if (cible.isEmpty()) return "Je n'ai pas compris le nom."
@@ -431,14 +438,16 @@ class AstraAccess : AccessibilityService() {
         ecrire(champ, contact)
         Thread.sleep(2000)
 
-        val res = attendre(6000) {
+        val res = attendre(5000) {
+            parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspondComplet(libelle(n), cible) }
+        } ?: attendre(4000) {
             parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
         } ?: return diag("Je ne trouve pas " + contact + " dans WhatsApp.")
         vue("WHATSAPP")
         cliquer(res)
         Thread.sleep(2500)
 
-        val zone = attendre(6000) { parcourir(racine()) { n -> saisie(n) && norm(n.text?.toString() ?: "") != cible } }
+        val zone = attendre(8000) { parcourir(racine()) { n -> (saisie(n) || n.isEditable) && norm(n.text?.toString() ?: "") != cible } }
             ?: return diag("Je ne trouve pas la zone de message WhatsApp.")
         if (!ecrire(zone, message)) return diag("Je n'arrive pas à écrire dans WhatsApp.")
         Thread.sleep(800)
@@ -449,7 +458,7 @@ class AstraAccess : AccessibilityService() {
                 !saisie(n) && (l == "envoyer" || l == "send")
             }
         } ?: return diag("Je ne trouve pas le bouton Envoyer de WhatsApp.")
-        cliquer(env)
+        if (!cliquer(env)) return diag("Je n'ai pas pu appuyer sur Envoyer dans WhatsApp.")
         return "Message WhatsApp envoyé à " + contact + "."
     }
 

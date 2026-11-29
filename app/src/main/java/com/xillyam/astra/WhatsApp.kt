@@ -41,7 +41,7 @@ object WhatsApp {
     }
 
     fun envoyer(ctx: Context, contact: String, message: String): String =
-        lancer(ctx) { it.envoyerWhatsApp(contact, message) }
+        lancer(ctx) { it.envoyerWhatsApp(Noms.exact(ctx, contact), message) }
 
     fun statut(ctx: Context): String =
         lancer(ctx) { it.vuesStatut() }
