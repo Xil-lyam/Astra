@@ -1,5 +1,7 @@
 package com.xillyam.astra
 
+import java.text.Normalizer
+
 /** Convertit les nombres écrits en lettres en chiffres, pour que toutes les règles les comprennent. */
 object Nombres {
     private val petits = mapOf(
@@ -19,6 +21,12 @@ object Nombres {
 
     private fun nombre(w: String): Boolean = petits.containsKey(w) || w in gros
 
+    private fun cle(w: String): String {
+        val c = Normalizer.normalize(w.lowercase(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "").replace(Regex("[^a-z]"), "")
+        return if (c == "vingts") "vingt" else if (c == "cents") "cent" else c
+    }
+
     private fun valeur(run: List<String>): Long {
         var total = 0L
         var cur = 0L
@@ -37,34 +45,57 @@ object Nombres {
         return total + cur
     }
 
-    fun convertir(texte: String): String {
-        val t = texte.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ")
-            .replace(Regex("\\bvingts\\b"), "vingt")
-            .replace(Regex("\\bcents\\b"), "cent")
-            .replace(Regex("\\bpour cent\\b"), "xpcx")
-            .replace(Regex("\\bpourcent\\b"), "xpcx")
-        val mots = t.split(" ")
+    private fun traiter(mots: List<String>, cles: List<String>): String {
         val sortie = ArrayList<String>()
         var i = 0
         while (i < mots.size) {
-            if (!nombre(mots[i])) { sortie.add(mots[i]); i++; continue }
+            val c = cles[i]
+            if (c == "pour" && i + 1 < mots.size && cles[i + 1] == "cent") {
+                sortie.add(mots[i]); sortie.add(mots[i + 1]); i += 2; continue
+            }
+            if (!nombre(c)) { sortie.add(mots[i]); i++; continue }
             var j = i + 1
             while (j < mots.size) {
-                if (nombre(mots[j])) { j++; continue }
-                if (mots[j] == "et" && j + 1 < mots.size && mots[j - 1] in dizaines &&
-                    (mots[j + 1] == "un" || mots[j + 1] == "une" || mots[j + 1] == "onze")) { j += 2; continue }
+                if (nombre(cles[j])) { j++; continue }
+                if (cles[j] == "et" && j + 1 < mots.size && cles[j - 1] in dizaines &&
+                    (cles[j + 1] == "un" || cles[j + 1] == "une" || cles[j + 1] == "onze")) { j += 2; continue }
                 break
             }
-            val run = mots.subList(i, j)
+            val run = cles.subList(i, j)
             val seul = run.size == 1 && (run[0] == "un" || run[0] == "une")
-            if (seul && !(j < mots.size && mots[j] in unites)) sortie.add(mots[i])
+            if (seul && !(j < mots.size && cles[j] in unites)) sortie.add(mots[i])
             else sortie.add(valeur(run).toString())
             i = j
         }
-        var r = sortie.joinToString(" ")
-        r = r.replace(Regex("(\\d+) virgule (\\d+)"), "\$1,\$2")
-        r = r.replace(Regex("(\\d{1,2}) heures? et demie?\\b"), "\$1 heures 30")
-        r = r.replace(Regex("(\\d{1,2}) heures? et quart\\b"), "\$1 heures 15")
-        return r.replace("xpcx", "pour cent")
+        return sortie.joinToString(" ")
+    }
+
+    private fun post(r: String): String =
+        r.replace(Regex("(?i)(\\d+) virgule (\\d+)"), "\$1,\$2")
+            .replace(Regex("(?i)(\\d{1,2}) heures? et demie?\\b"), "\$1 heures 30")
+            .replace(Regex("(?i)(\\d{1,2}) heures? et quart\\b"), "\$1 heures 15")
+
+    /** Pour du texte déjà normalisé (minuscules, sans accents). */
+    fun convertir(texte: String): String {
+        val mots = texte.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ").split(" ")
+        return post(traiter(mots, mots.map { cle(it) }))
+    }
+
+    /** Pour le texte brut : garde majuscules, accents et ponctuation, ne change que les nombres. */
+    fun convertirBrut(texte: String): String {
+        try {
+            val base = texte.replace(Regex("(?i)\\b([dl])['’](un|une)\\b"), "\$1 \$2")
+            val mots = ArrayList<String>()
+            for (w in base.split(" ")) {
+                if (w.contains("-")) {
+                    val parts = w.split("-")
+                    if (parts.all { nombre(cle(it)) || cle(it) == "et" }) { mots.addAll(parts); continue }
+                }
+                mots.add(w)
+            }
+            return post(traiter(mots, mots.map { cle(it) }))
+        } catch (e: Exception) {
+            return texte
+        }
     }
 }
