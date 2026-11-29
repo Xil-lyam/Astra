@@ -87,6 +87,7 @@ object Agent {
         "Si la personne demande de retenir quelque chose (« retiens que maman c'est... », « souviens-toi que... »), appelle retenir : surnom et contact pour un surnom de contact, fait pour une autre information courte. Si elle demande d'oublier, appelle oublier avec le surnom ou le mot concerné ; pour tout oublier (sujet tout), demande d'abord confirmation. N'enregistre jamais un mot de passe, un code, un numéro de carte ou une information de santé. Si elle corrige un nom que tu avais mal compris, propose une seule fois de retenir la correction. " +
         "Si la personne demande d'envoyer un message sans dire par quelle appli (ni SMS ou texto, ni WhatsApp, ni Messenger), n'appelle aucun outil : demande seulement « WhatsApp, SMS, Messenger ou autre ? ». Garde en tête le contact et le texte déjà donnés ; quand elle répond, appelle l'outil de l'appli choisie avec eux, sans reposer de question. Si la mémoire indique l'appli habituelle pour ce contact ou en général, utilise-la sans demander. Si elle répond une autre appli, dis que tu sais envoyer seulement par WhatsApp, SMS ou Messenger et propose d'ouvrir l'appli qu'elle veut. " +
         "« Ouvre le message de [contact] sur [appli] puis envoie [texte] » est un seul envoi : appelle l'outil de l'appli avec le contact et le texte, sans ouvrir_appli. Si la personne dit efface, supprime ou annule le message juste après un envoi, appelle effacer_dernier_message (pas annuler_appel) ; pour un SMS, dis que tu ne peux pas l'effacer. " +
+        "Musique : pour jouer un titre ou un artiste, appelle musique_jouer. Pour pause, lecture, suivant, précédent, avancer, reculer, aller à une seconde, info ou liste, appelle musique_controle. Utilise ces deux outils en premier pour toute demande de musique, sans ouvrir_appli. Si la réponse dit que le titre est introuvable sur le téléphone, dis-le simplement et n'ouvre une appli de musique que si la personne le demande. " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -100,6 +101,15 @@ object Agent {
     }
 
     private fun outils(): JSONArray = JSONArray()
+        .put(outil("musique_jouer", "Joue de la musique stockée sur le téléphone, dans le lecteur d'Astra. Un ou plusieurs titres ou artistes.",
+            JSONObject().put("titres", JSONObject().put("type", "array")
+                .put("items", JSONObject().put("type", "string"))
+                .put("description", "Titres ou artistes demandés, par exemple Dadju")),
+            listOf("titres")))
+        .put(outil("musique_controle", "Contrôle le lecteur de musique d'Astra : pause, lecture, suivant, precedent, avancer, reculer, aller, info, liste.",
+            JSONObject().put("action", p("string", "pause, lecture, suivant, precedent, avancer, reculer, aller, info ou liste"))
+                .put("secondes", p("integer", "Secondes, seulement pour avancer, reculer ou aller")),
+            listOf("action")))
         .put(outil("ouvrir_appli", "Ouvre UNE application installée. Un appel par appli.",
             JSONObject().put("nom", p("string", "Nom de l'application")), listOf("nom")))
         .put(outil("lampe", "Allume ou éteint la lampe torche.",
@@ -219,6 +229,8 @@ object Agent {
             "prendre_photo" -> return AppareilPhoto.prendre(ctx, false, a.optString("camera"), 0)
             "prendre_video" -> return AppareilPhoto.prendre(ctx, true, a.optString("camera"), a.optInt("secondes", 30))
             "capture_ecran" -> return AstraAccess.instance?.capture() ?: "L'accessibilité d'Astra n'est pas activée."
+            "musique_jouer" -> return Musique.ajouterJson(ctx, a)
+            "musique_controle" -> return Musique.controleJson(ctx, a)
             "ouvrir_appli" -> return AppLauncher.ouvrir(ctx, a.optString("nom"))
             "lampe" -> {
                 val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
