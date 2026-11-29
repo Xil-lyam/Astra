@@ -33,6 +33,7 @@ object HorsPlus {
             val n = n0.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ")
             return decaler(n) ?: joursAvant(n) ?: pourcentage(n) ?: maths(n) ?: tva(n)
                 ?: conversion(n) ?: capitale(n) ?: stockage(n) ?: reseau(ctx, n)
+                ?: causette(n) ?: enchaine(n) ?: jourDeDate(n) ?: heureVille(n) ?: moisAnnee(n)
                 ?: photos(ctx, n) ?: fenetresPlus(ctx, n) ?: fenetres(ctx, n) ?: camera(ctx, n) ?: musiqueSaut(ctx, n) ?: recherche(ctx, n)
         } catch (e: Exception) { }
         return null
@@ -326,5 +327,124 @@ object HorsPlus {
         }
         val cam = if (n.contains("camera avant") || n.contains("selfie") || n.contains("de face")) "avant" else "arriere"
         return Vision.scanner(ctx, action, langue, source, cam)
+    }
+
+    private val mois = listOf("janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre")
+    private val moisFr = listOf("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+
+    private fun causette(n: String): String? {
+        if (n.length > 50) return null
+        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (Regex("^(?:astra )?(?:bonjour|salut|coucou|hello|bonsoir)(?: astra)?$").containsMatchIn(n))
+            return (if (h >= 18 || h < 5) "Bonsoir" else "Bonjour") + ", je t'écoute."
+        if (Regex("^(?:astra )?(?:comment )?(?:ca va|tu vas bien|ca roule)(?: astra)?$").containsMatchIn(n))
+            return "Ça va très bien, merci. Et toi ?"
+        if (Regex("qui es tu|tu es qui|comment tu t appelles|comment t appelles tu|presente toi|c est quoi astra").containsMatchIn(n))
+            return "Je suis Astra, ton assistant vocal. Je comprends beaucoup d'ordres directement sur le téléphone, même sans internet."
+        if (Regex("^(?:astra )?(?:tu es la|tu m entends|tu m ecoutes)(?: astra)?$").containsMatchIn(n))
+            return "Oui, je suis là."
+        if (n.contains("bonne nuit")) return "Bonne nuit, repose-toi bien."
+        if (Regex("bonne (?:journee|soiree)").containsMatchIn(n)) return "Merci, à toi aussi."
+        return null
+    }
+
+    private fun enchaine(n: String): String? {
+        if (n.length > 120 || !Regex("combien|calcul|resultat|font|egal|ca fait").containsMatchIn(n)) return null
+        val e = n.replace("multiplie par", "*").replace("divise par", "/")
+            .replace(Regex("\\bfois\\b"), "*").replace(Regex("(?<=\\d) ?x ?(?=\\d)"), "*")
+            .replace(Regex("\\bplus\\b"), "+").replace(Regex("\\bmoins\\b"), "-")
+        val m = Regex("-?\\d+(?:[.,]\\d+)?(?: ?[-+*/] ?-?\\d+(?:[.,]\\d+)?)+").find(e) ?: return null
+        val v = m.value.replace(Regex("(?<=\\d) ?-(?=\\d)"), " - ")
+        val toks = Regex("-?\\d+(?:[.,]\\d+)?|[-+*/]").findAll(v).map { it.value }.toList()
+        val nums = ArrayList<Double>()
+        val ops = ArrayList<Char>()
+        for ((k, t) in toks.withIndex()) {
+            if (k % 2 == 0) {
+                nums.add(t.replace(",", ".").toDoubleOrNull() ?: return null)
+            } else {
+                if (t.length != 1 || t[0] !in "+-*/") return null
+                ops.add(t[0])
+            }
+        }
+        if (ops.size < 2 || nums.size != ops.size + 1) return null
+        var i = 0
+        while (i < ops.size) {
+            if (ops[i] == '*' || ops[i] == '/') {
+                if (ops[i] == '/' && nums[i + 1] == 0.0) return "On ne peut pas diviser par zéro."
+                val r = if (ops[i] == '*') nums[i] * nums[i + 1] else nums[i] / nums[i + 1]
+                nums[i] = r
+                nums.removeAt(i + 1)
+                ops.removeAt(i)
+            } else {
+                i++
+            }
+        }
+        var res = nums[0]
+        for (k in ops.indices) res = if (ops[k] == '+') res + nums[k + 1] else res - nums[k + 1]
+        return "Ça fait " + fmt(res) + "."
+    }
+
+    private fun jourDeDate(n: String): String? {
+        if (!n.contains("quel jour")) return null
+        val m = Regex("\\b(\\d{1,2}|1er) (janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)(?: (\\d{4}))?").find(n) ?: return null
+        val jour = m.groupValues[1].replace("er", "").toInt()
+        val mi = mois.indexOf(m.groupValues[2])
+        var an = if (m.groupValues[3].isNotEmpty()) m.groupValues[3].toInt() else Calendar.getInstance().get(Calendar.YEAR)
+        val cal = Calendar.getInstance()
+        cal.isLenient = false
+        cal.clear()
+        cal.set(an, mi, jour)
+        try { cal.timeInMillis } catch (e: Exception) { return "Cette date n'existe pas." }
+        val auj = Calendar.getInstance()
+        zero(auj)
+        if (m.groupValues[3].isEmpty() && n.contains("sera") && cal.before(auj)) {
+            an += 1
+            cal.clear()
+            cal.set(an, mi, jour)
+            try { cal.timeInMillis } catch (e: Exception) { return "Cette date n'existe pas." }
+        }
+        val verbe = if (cal.before(auj)) "était" else if (cal.after(auj)) "sera" else "est"
+        val nomJour = SimpleDateFormat("EEEE", Locale.FRENCH).format(cal.time)
+        return "Le " + jour + (if (jour == 1) "er " else " ") + moisFr[mi] + " " + an + " " + verbe + " un " + nomJour + "."
+    }
+
+    private val fuseaux = mapOf(
+        "paris" to "Europe/Paris", "france" to "Europe/Paris", "londres" to "Europe/London",
+        "berlin" to "Europe/Berlin", "madrid" to "Europe/Madrid", "rome" to "Europe/Rome",
+        "bruxelles" to "Europe/Brussels", "moscou" to "Europe/Moscow", "istanbul" to "Europe/Istanbul",
+        "turquie" to "Europe/Istanbul", "new york" to "America/New_York", "washington" to "America/New_York",
+        "los angeles" to "America/Los_Angeles", "montreal" to "America/Toronto", "canada" to "America/Toronto",
+        "mexico" to "America/Mexico_City", "bresil" to "America/Sao_Paulo",
+        "tokyo" to "Asia/Tokyo", "japon" to "Asia/Tokyo", "pekin" to "Asia/Shanghai", "chine" to "Asia/Shanghai",
+        "dubai" to "Asia/Dubai", "inde" to "Asia/Kolkata", "delhi" to "Asia/Kolkata", "sydney" to "Australia/Sydney",
+        "madagascar" to "Indian/Antananarivo", "antananarivo" to "Indian/Antananarivo",
+        "maurice" to "Indian/Mauritius", "comores" to "Indian/Comoro", "dakar" to "Africa/Dakar",
+        "senegal" to "Africa/Dakar", "abidjan" to "Africa/Abidjan", "le caire" to "Africa/Cairo",
+        "caire" to "Africa/Cairo", "egypte" to "Africa/Cairo", "johannesburg" to "Africa/Johannesburg",
+        "afrique du sud" to "Africa/Johannesburg", "nairobi" to "Africa/Nairobi", "kenya" to "Africa/Nairobi",
+        "kinshasa" to "Africa/Kinshasa", "casablanca" to "Africa/Casablanca", "maroc" to "Africa/Casablanca",
+        "alger" to "Africa/Algiers", "algerie" to "Africa/Algiers"
+    )
+
+    private fun heureVille(n: String): String? {
+        if (n.length > 60 || !n.contains("heure")) return null
+        val m = Regex("\\b(a|au|en|aux) (?:la |le |l |les )?(.+)$").find(n) ?: return null
+        val ville = m.groupValues[2].trim()
+        val tz = fuseaux[ville] ?: return null
+        val prep = if (m.groupValues[1] == "a") "à" else m.groupValues[1]
+        val c = Calendar.getInstance(java.util.TimeZone.getTimeZone(tz))
+        val h = c.get(Calendar.HOUR_OF_DAY)
+        val mi = c.get(Calendar.MINUTE)
+        return "Il est " + h + " heures" + (if (mi == 0) " pile" else " " + mi) + " " + prep + " " + ville + "."
+    }
+
+    private fun moisAnnee(n: String): String? {
+        if (n.length > 40 || Regex("\\d").containsMatchIn(n)) return null
+        val c = Calendar.getInstance()
+        if (Regex("quel mois|quelle annee").containsMatchIn(n))
+            return "Nous sommes en " + moisFr[c.get(Calendar.MONTH)] + " " + c.get(Calendar.YEAR) + "."
+        if (n.contains("quelle semaine"))
+            return "Nous sommes en semaine " + Calendar.getInstance(Locale.FRANCE).get(Calendar.WEEK_OF_YEAR) + "."
+        return null
     }
 }
