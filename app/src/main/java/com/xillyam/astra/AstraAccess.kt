@@ -972,9 +972,8 @@ class AstraAccess : AccessibilityService() {
             val col = if (d == 0) 1 else (d - 1) % 3
             val lig = if (d == 0) 3 else (d - 1) / 3
             toucher(l * pinX[col], h * pinY[lig])
-            Thread.sleep(260)
+            Thread.sleep(450)
         }
-        toucher(l * pinX[2], h * pinY[3])
         return true
     }
 }
