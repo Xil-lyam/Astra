@@ -385,6 +385,12 @@ object Agent {
             Journal.ajouter("[regle] " + repRegle)
             return repRegle
         }
+        // Appel, photo, notes, calcul : regles directes hors ligne (pas besoin de l'IA).
+        val repDirect = try { Direct.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repDirect != null) {
+            Journal.ajouter("[direct] " + repDirect)
+            return repDirect
+        }
         // Regles apprises (phrases deja comprises par l'IA une premiere fois) : execution locale.
         val repAppris = try { Appris.chercher(ctx, texte) } catch (e: Exception) { null }
         if (repAppris != null) {
