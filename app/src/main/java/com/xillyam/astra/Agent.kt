@@ -90,6 +90,7 @@ object Agent {
         "Musique : pour jouer un titre ou un artiste, appelle musique_jouer. Pour pause, lecture, suivant, précédent, avancer, reculer, aller à une seconde, info ou liste, appelle musique_controle. Utilise ces deux outils en premier pour toute demande de musique, sans ouvrir_appli. Si la réponse dit que le titre est introuvable sur le téléphone, dis-le simplement et n'ouvre une appli de musique que si la personne le demande. " +
         "Pour savoir quelles musiques sont sur le téléphone ou si un artiste y est, appelle musique_bibliotheque (avec filtre pour un artiste ou un titre) avant de dire qu'une musique manque. " +
         "Comprends l'intention de la personne plutôt que ses mots exacts : elle parle vite, de façon familière, avec des erreurs de reconnaissance vocale et des phrases coupées. Déduis ce qu'elle veut à partir de ce qu'elle dit et de la conversation récente, et agis dès que c'est raisonnablement clair, même si la phrase ne ressemble à aucune consigne. Si un message n'est qu'un fragment sans sens (un mot isolé, un bout de phrase), ne pose pas de question : réponds en quelques mots ou continue ce que tu faisais. Ne demande une précision que si te tromper aurait un vrai risque (envoyer un message ou appeler la mauvaise personne, supprimer quelque chose). Pour la musique, la lampe, les applis ou une question simple, choisis directement l'option la plus probable au lieu de poser une question. Ces règles passent avant les consignes de prudence plus haut quand l'action est sans risque. " +
+        "Pour régler la luminosité de l'écran, appelle luminosite. Pour monter, baisser, couper ou remettre le volume (musique, sonnerie, alarme), appelle volume_reglage. Pour activer ou couper le Wi-Fi ou le Bluetooth, appelle wifi_bluetooth. Pour lire un texte, traduire un texte ou décrire ce que voit la caméra, appelle scanner_camera. Pour traduire en direct une conversation, appelle traduction_live avec la langue (arreter vaut true pour finir). " +
         "Applis installées : " + listeApplis(ctx) + "."
 
     private fun p(type: String, desc: String): JSONObject =
@@ -176,6 +177,21 @@ object Agent {
         .put(outil("effacer_dernier_message", "Efface pour tout le monde le dernier message qu'Astra vient d'envoyer par WhatsApp ou Messenger (pas un SMS). Seulement si la personne dit efface, supprime ou annule le message qu'elle vient d'envoyer.", JSONObject(), emptyList()))
         .put(outil("eteindre_astra", "Éteint complètement Astra. Seulement si la personne demande clairement qu'Astra s'éteigne ou s'arrête de fonctionner. Jamais pour une simple demande de se taire.", JSONObject(), emptyList()))
         .put(outil("mettre_en_pause", "Met Astra en pause : elle n'écoute plus jusqu'à ce que la personne dise Astra. Pour pause, veille, ne plus écouter un moment.", JSONObject(), emptyList()))
+        .put(outil("luminosite", "Règle la luminosité de l'écran : regler (avec pourcent), plus, moins, ou auto pour la luminosité automatique.",
+            JSONObject().put("action", p("string", "regler, plus, moins ou auto")).put("pourcent", p("integer", "De 1 à 100, seulement pour regler")),
+            listOf("action")))
+        .put(outil("volume_reglage", "Monte, baisse, coupe ou remet le volume, ou le règle à un niveau. Musique par défaut, ou sonnerie, alarme, appel.",
+            JSONObject().put("action", p("string", "monter, baisser, couper, remettre ou niveau")).put("flux", p("string", "musique, sonnerie, alarme ou appel, musique si non précisé")).put("pourcent", p("integer", "De 0 à 100, seulement pour niveau")),
+            listOf("action")))
+        .put(outil("wifi_bluetooth", "Active ou coupe le Wi-Fi ou le Bluetooth (ouvre le panneau de réglages).",
+            JSONObject().put("quoi", p("string", "wifi ou bluetooth")).put("allumer", p("boolean", "true pour activer, false pour couper")),
+            listOf("quoi", "allumer")))
+        .put(outil("scanner_camera", "Prend une photo avec la caméra (ou utilise l'écran ou la dernière photo de la galerie) puis lit le texte, le traduit ou décrit ce qu'on voit, et le dit à voix haute.",
+            JSONObject().put("action", p("string", "lire, traduire ou decrire")).put("langue", p("string", "Langue de traduction, seulement pour traduire")).put("source", p("string", "camera par défaut, ecran pour ce qui est affiché, galerie pour la dernière photo")).put("camera", p("string", "arriere par défaut, avant pour de face")),
+            listOf("action")))
+        .put(outil("traduction_live", "Active ou arrête le mode interprète : chaque phrase suivante est traduite à voix haute entre le français et la langue donnée.",
+            JSONObject().put("langue", p("string", "Langue cible : anglais, espagnol, arabe...")).put("arreter", p("boolean", "true pour arrêter la traduction")),
+            emptyList()))
 
     private fun ressembleEchec(s: String): Boolean {
         val t = s.lowercase(Locale.FRENCH)
@@ -226,6 +242,11 @@ object Agent {
 
     private fun faire(ctx: Context, nom: String, a: JSONObject): String {
         when (nom) {
+            "luminosite" -> return Systeme.luminosite(ctx, a.optString("action", "regler"), a.optInt("pourcent", 50))
+            "volume_reglage" -> return Systeme.volume(ctx, a.optString("action", "niveau"), a.optString("flux", "musique"), a.optInt("pourcent", 50))
+            "wifi_bluetooth" -> return Systeme.reseau(ctx, a.optString("quoi", "wifi"), a.optBoolean("allumer", true))
+            "scanner_camera" -> return Vision.scanner(ctx, a.optString("action", "lire"), a.optString("langue", "français"), a.optString("source", "camera"), a.optString("camera", "arriere"))
+            "traduction_live" -> return Interprete.regler(a.optString("langue", "anglais"), a.optBoolean("arreter", false))
             "retenir" -> return Memoire.retenir(ctx, a.optString("surnom"), a.optString("contact"), a.optString("fait"))
             "oublier" -> return Memoire.oublier(ctx, a.optString("sujet"))
             "effacer_dernier_message" -> return Effacer.effacer(ctx)
