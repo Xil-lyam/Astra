@@ -30,6 +30,8 @@ object Hors {
         try {
             val sv = Souvenir.repondre(ctx, n)
             if (sv != null) return sv
+            val ev = Envoi.repondre(ctx, n)
+            if (ev != null) return ev
             val plus = HorsPlus.repondre(ctx, n)
             if (plus != null) return plus
             if (n.contains("quelle heure") || (n.contains("l heure") && n.contains("il est"))) {
