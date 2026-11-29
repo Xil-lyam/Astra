@@ -493,6 +493,13 @@ object Moi {
         return Agent.faire(ctx, x.first, o)
     }
 
+    /** Pose une question : l'action part seulement si la reponse est oui dans les 20 secondes. */
+    fun demander(q: String, nom: String, a: JSONObject): String {
+        enAttente = Pair(nom, a)
+        enAttenteT = System.currentTimeMillis()
+        return q
+    }
+
     private val REFAIRE = setOf(
         "refais ca", "refais le", "refais pareil", "recommence", "encore", "encore une fois",
         "pareil", "une autre fois", "remets ca", "fais le encore", "fais encore"
@@ -575,6 +582,7 @@ object Moi {
                     return "D'accord, j'annule."
             }
         }
+        Raison.suite(ctx, texte)?.let { return it }
         Lexique.enseigner(ctx, texte)?.let { return it }
         val texteA = Lexique.appliquer(ctx, texte)
         Lexique.noterDit(tokens(texte))
@@ -587,7 +595,7 @@ object Moi {
         ajuster(ctx, t)?.let { return it }
         pareilPour(ctx, t)?.let { return it }
         if (t.joinToString(" ") in REFAIRE) return refaire(ctx)
-        val choix = social(ctx, texteA, t) ?: decider(ctx, t) ?: return (moyen(t) ?: Causerie.parler(ctx, texte, t) ?: Lexique.dialogue(ctx, texte, t))
+        val choix = social(ctx, texteA, t) ?: decider(ctx, t) ?: return (moyen(t) ?: Raison.deviner(ctx, t) ?: Causerie.parler(ctx, texte, t) ?: Lexique.dialogue(ctx, texte, t) ?: Raison.calculer(ctx, texte) ?: Raison.completer(ctx, texte, t))
         if (interdit(ctx, Normaliser.nettoyer(texte), choix.first)) return null
         val rep = Agent.faire(ctx, choix.first, choix.second)
         if (choix.first == "appeler" && rep.contains("Dis oui pour confirmer")) Direct.attendreOui()
