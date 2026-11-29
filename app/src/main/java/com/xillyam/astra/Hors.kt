@@ -30,7 +30,7 @@ object Hors {
         try {
             val sv = Souvenir.repondre(ctx, n)
             if (sv != null) return sv
-            val ev = Envoi.repondre(ctx, n)
+            val ev = Envoi.repondre(ctx, n, texte)
             if (ev != null) return ev
             val plus = HorsPlus.repondre(ctx, n)
             if (plus != null) return plus
