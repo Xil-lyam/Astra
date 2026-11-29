@@ -183,6 +183,7 @@ object Appris {
         if (interdit.isNotEmpty() && (interdit == outil || interdit == "*")) { derIA = null; return }
         derIA = cleN
         derIAOutil = outil
+        try { Moi.apprendre(ctx, cleN, outil) } catch (e: Exception) { }
         derIAT = System.currentTimeMillis()
         val ck = corrigerCle
         if (ck != null && System.currentTimeMillis() - corrigerT < 120000L) {

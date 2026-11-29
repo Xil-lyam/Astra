@@ -405,6 +405,12 @@ object Agent {
             while (hist.size > 12) hist.removeAt(0)
             return repAppris
         }
+        // Cerveau local (Moi) : ordres simples compris sans IA, avant l'appel réseau.
+        val repMoi = try { Moi.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repMoi != null) {
+            Journal.ajouter("[moi] " + repMoi)
+            return repMoi
+        }
         // Ordres « ecris ... sur ... a ... » : pas besoin de l'IA (l'envoi est relu et confirme par « oui »).
         val repMsg = try { Messages.traiter(ctx, texte) } catch (e: Exception) { null }
         if (repMsg != null) {
