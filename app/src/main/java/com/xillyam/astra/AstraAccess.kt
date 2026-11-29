@@ -94,6 +94,33 @@ class AstraAccess : AccessibilityService() {
         return l.startsWith("rechercher") || l.startsWith("search")
     }
 
+    // Barre "Demandez a Meta AI" / "Ask Meta AI or search" (le texte change selon la version de Messenger)
+    private fun barreMeta(l: String): Boolean =
+        l.startsWith("demandez a meta ai") || l.startsWith("demander a meta ai") ||
+            l.startsWith("ask meta ai") ||
+            (l.contains("meta ai") && (l.contains("recherch") || l.contains("search")))
+
+    private fun enMessenger(): Boolean {
+        val pk = racine()?.packageName?.toString() ?: return false
+        return pk == "com.facebook.orca" || pk == "com.facebook.mlite"
+    }
+
+    private fun attendreMessenger(ms: Long): Boolean {
+        val fin = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < fin) {
+            if (enMessenger()) return true
+            Thread.sleep(300)
+        }
+        return false
+    }
+
+    // Bouton Envoyer (surtout pas "Envoyer un j'aime")
+    private fun boutonEnvoyer(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n) || n.isEditable) return false
+        val l = norm(libelle(n))
+        return l == "envoyer" || l == "send" || l == "envoyer le message" || l == "send message"
+    }
+
     private fun correspond(label: String, cible: String, mot: String): Boolean {
         val l = norm(label)
         if (l.isEmpty()) return false
@@ -121,7 +148,7 @@ class AstraAccess : AccessibilityService() {
         val b = attendre(5000) {
             parcourir(racine()) { n ->
                 val l = norm(libelle(n))
-                !saisie(n) && !n.isEditable && (l.startsWith("demandez a meta ai") || l.startsWith("ask meta ai"))
+                !saisie(n) && !n.isEditable && barreMeta(l)
             }
         }
         if (b == null) {
@@ -157,7 +184,7 @@ class AstraAccess : AccessibilityService() {
         if (saisie(n) || n.isEditable) return false
         val l = norm(libelle(n))
         if (l.isEmpty() || !l.contains(cible)) return false
-        if (l.startsWith("demandez a meta ai")) return false
+        if (barreMeta(l)) return false
         if (l.contains("story") || l.contains("histoire")) return false
         return true
     }
@@ -175,8 +202,18 @@ class AstraAccess : AccessibilityService() {
         if (cible.isEmpty()) return "Je n'ai pas compris le nom."
         val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
 
-        attendre(8000) { racine() } ?: return diag("Messenger ne s'est pas ouvert.")
-        Thread.sleep(1500)
+        if (!attendreMessenger(10000)) {
+            try {
+                val i = packageManager.getLaunchIntentForPackage("com.facebook.orca")
+                    ?: packageManager.getLaunchIntentForPackage("com.facebook.mlite")
+                if (i != null) {
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(i)
+                }
+            } catch (e: Exception) { }
+            if (!attendreMessenger(10000)) return diag("Messenger ne s'est pas ouvert.")
+        }
+        Thread.sleep(2000)
 
         val direct = attendre(3000) { parcourir(racine()) { n -> ligneConv(n, cible) } }
         if (direct != null) vue("MESSENGER")
@@ -198,14 +235,14 @@ class AstraAccess : AccessibilityService() {
         Thread.sleep(2500)
         }
 
-        val zone = attendre(6000) { parcourir(racine()) { n -> saisie(n) && norm(n.text?.toString() ?: "") != cible } }
+        val zone = attendre(8000) { parcourir(racine()) { n -> (saisie(n) || n.isEditable) && norm(n.text?.toString() ?: "") != cible } }
             ?: return diag("Je ne trouve pas la zone de message.")
-        ecrire(zone, message)
+        if (!ecrire(zone, message)) return diag("Je n'ai pas pu écrire le message dans Messenger.")
         Thread.sleep(1000)
 
-        val env = attendre(4000) { parcourir(racine()) { n -> val l = norm(libelle(n)); l == "envoyer" || l == "send" } }
+        val env = attendre(6000) { parcourir(racine()) { n -> boutonEnvoyer(n) } }
             ?: return diag("Je ne trouve pas le bouton Envoyer.")
-        cliquer(env)
+        if (!cliquer(env)) return diag("Je n'ai pas pu appuyer sur Envoyer.")
         return "Message envoyé à " + contact + "."
     }
 
@@ -251,7 +288,7 @@ class AstraAccess : AccessibilityService() {
             else if (wa) barreRecherche(n)
             else {
                 val l = norm(libelle(n))
-                rechercheBtn(n) || l.startsWith("demandez a meta ai") || l.startsWith("ask meta ai")
+                rechercheBtn(n) || barreMeta(l)
             }
         } != null
 
