@@ -287,7 +287,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
     // Vrai si la phrase est a ignorer : on n'est pas en conversation et « Astra » n'a pas ete dit.
     // Verification faite sur le telephone avec Vosk, sans appeler Groq.
     private fun veilleLocale(d: ByteArray): Boolean {
-        val besoinAppel = pause || (Messagerie.etape == 0 && System.currentTimeMillis() - dernier >= 60000)
+        val besoinAppel = pause || (Messagerie.etape == 0 && System.currentTimeMillis() - dernier >= 300000)
         if (!besoinAppel) return false
         val t = Local.texte(d) ?: return false
         val bas = t.lowercase(Locale.FRENCH)
@@ -308,7 +308,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             val nl = Ordres.norm(loc)
             val courte = nl.split(" ").size <= 6
             val appeleL = APPEL.containsMatchIn(nl)
-            if (courte && (appeleL || (!pause && System.currentTimeMillis() - dernier < 60000))) {
+            if (courte && (appeleL || (!pause && System.currentTimeMillis() - dernier < 300000))) {
                 if (Ordres.arret(nl)) {
                     Journal.ajouter("Toi : " + loc)
                     Journal.ajouter("Arrêt")
@@ -384,7 +384,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                 }
             }
         }
-        if (veutPause && (APPEL.containsMatchIn(bas) || System.currentTimeMillis() - dernier < 60000)) {
+        if (veutPause && (APPEL.containsMatchIn(bas) || System.currentTimeMillis() - dernier < 300000)) {
             pause = true
             dernier = 0L
             Journal.ajouter("Toi : " + texte)
@@ -393,7 +393,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             parler(m)
             return
         }
-        val enConversation = System.currentTimeMillis() - dernier < 60000
+        val enConversation = System.currentTimeMillis() - dernier < 300000
         val appele = APPEL.containsMatchIn(bas)
         if (!appele && !enConversation) {
             Journal.ajouter("(ignoré) " + texte)
