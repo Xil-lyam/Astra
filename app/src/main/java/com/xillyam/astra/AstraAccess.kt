@@ -537,6 +537,53 @@ class AstraAccess : AccessibilityService() {
             l.startsWith("envoyer le message") || l.startsWith("send message")
     }
 
+    // Discussion WhatsApp ou Messenger actuellement a l'ecran : (paquet, nom du contact lu dans l'en-tete).
+    fun discussionOuverte(): Pair<String, String>? {
+        val rac = racine() ?: return null
+        val pk = rac.packageName?.toString() ?: return null
+        val wa = pk.startsWith("com.whatsapp")
+        if (!wa && pk != "com.facebook.orca" && pk != "com.facebook.mlite") return null
+        // une zone de saisie = on est bien dans une discussion
+        if (parcourir(rac) { saisie(it) || it.isEditable } == null) return null
+        val limite = (resources.displayMetrics.heightPixels * 0.2f).toInt()
+        var titre: String? = null
+        if (wa) {
+            try {
+                val l = rac.findAccessibilityNodeInfosByViewId(pk + ":id/conversation_contact_name")
+                titre = l?.firstOrNull()?.text?.toString()?.trim()
+            } catch (e: Exception) { }
+        }
+        if (titre.isNullOrBlank()) {
+            var meilleur: String? = null
+            var haut = Int.MAX_VALUE
+            fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+                if (n == null || prof > 40) return
+                if (!saisie(n) && !n.isEditable && n.isVisibleToUser) {
+                    val t = n.text?.toString()?.trim() ?: ""
+                    if (t.length in 2..40) {
+                        val ln = norm(t)
+                        val info = ln.startsWith("en ligne") || ln.startsWith("online") || ln.startsWith("actif") ||
+                            ln.startsWith("active") || ln.startsWith("vu ") || ln.startsWith("derniere") ||
+                            ln.startsWith("last seen") || ln.startsWith("ecrit") || ln.startsWith("typing") ||
+                            ln.startsWith("appuyez") || ln.startsWith("tap ")
+                        val r = android.graphics.Rect()
+                        n.getBoundsInScreen(r)
+                        if (!info && r.top >= 0 && r.bottom <= limite && r.top < haut) {
+                            haut = r.top
+                            meilleur = t
+                        }
+                    }
+                }
+                for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+            }
+            visite(rac, 0)
+            titre = meilleur
+        }
+        val nom = titre?.trim() ?: return null
+        if (nom.isEmpty()) return null
+        return Pair(pk, nom)
+    }
+
     // Ecran de partage de WhatsApp ou Messenger, deja ouvert avec la photo.
     fun envoyerPhotoA(contact: String, pkg: String): String {
         val cible = norm(contact)

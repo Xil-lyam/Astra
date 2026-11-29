@@ -72,7 +72,7 @@ object Agent {
         "Si la personne parle de WhatsApp pour un message, appelle envoyer_whatsapp. Pour les vues de son statut WhatsApp, appelle vues_statut_whatsapp. " +
         "Pour appeler quelqu'un (nom de contact, ou numéro dit à voix haute : recopie ses mots tels quels dans numero, sans les convertir en chiffres), appelle appeler. Quand la personne répond oui, ok ou vas-y juste après une demande d'appel, appelle confirmer_appel ; si elle dit non ou annule, appelle annuler_appel. " +
         "Pour voir ou choisir des photos de la galerie du téléphone, appelle montrer_photos (dossier en anglais comme Screenshots, Camera, WhatsApp Images ; jours pour les plus récentes). Pour fermer les photos, appelle fermer_photos. " +
-        "Quand une photo a été choisie et que la personne veut l'envoyer ou la partager, appelle partager_photo (appli : WhatsApp, Messenger, ChatGPT... ou vide ; contact : le nom de la personne si elle en donne un ; consigne : pour ChatGPT, ce qu'il doit faire de la photo). Pour « envoie cette photo à [nom] sur WhatsApp (ou Messenger) », remplis toujours appli et contact (nom exact du contact) : Astra envoie la photo toute seule, ne demande jamais à la personne de choisir à l'écran. Si le nom du contact manque, demande seulement « À qui ? ». " +
+        "Quand une photo a été choisie et que la personne veut l'envoyer ou la partager, appelle partager_photo (appli : WhatsApp, Messenger, ChatGPT... ou vide ; contact : le nom de la personne si elle en donne un ; consigne : pour ChatGPT, ce qu'il doit faire de la photo). Pour « envoie cette photo à [nom] sur WhatsApp (ou Messenger) », remplis toujours appli et contact (nom exact du contact) : Astra envoie la photo toute seule, ne demande jamais à la personne de choisir à l'écran. Si le nom du contact manque, demande seulement « À qui ? ». Si la personne dit « envoie ça dans cette discussion », « envoie ça ici » ou « à cette personne » pendant qu'elle est dans une conversation WhatsApp ou Messenger, appelle partager_photo avec discussion_actuelle à true, sans demander de nom, puis dis à qui la photo est partie. " +
         "Si la personne demande clairement qu'Astra s'éteigne ou s'arrête complètement de fonctionner, appelle eteindre_astra. Si elle demande une pause, de se mettre en veille ou de ne plus écouter pour le moment, appelle mettre_en_pause. " +
         "Pour prendre une photo ou filmer avec l'appareil photo du téléphone (pas les photos de la galerie), appelle prendre_photo ou prendre_video. camera vaut avant pour de face ou selfie, arriere pour de derrière, vide si la personne ne précise pas. " +
         "Pour une capture d'écran (screenshot), appelle capture_ecran. " +
@@ -156,7 +156,7 @@ object Agent {
             emptyList()))
         .put(outil("fermer_photos", "Ferme l'affichage des photos.", JSONObject(), emptyList()))
         .put(outil("partager_photo", "Envoie la photo choisie à un contact dans WhatsApp ou Messenger, toute seule : Astra choisit le contact et appuie sur Envoyer. Sans appli, ouvre seulement le menu de partage.",
-            JSONObject().put("appli", p("string", "WhatsApp, Messenger, ChatGPT... ou vide pour le menu de partage")).put("contact", p("string", "Nom exact du contact à qui envoyer la photo. Toujours rempli quand la personne donne un nom.")).put("consigne", p("string", "Pour ChatGPT : ce qu'il doit faire de la photo (améliorer, décrire...), sinon vide")),
+            JSONObject().put("appli", p("string", "WhatsApp, Messenger, ChatGPT... ou vide pour le menu de partage")).put("contact", p("string", "Nom exact du contact à qui envoyer la photo. Toujours rempli quand la personne donne un nom.")).put("consigne", p("string", "Pour ChatGPT : ce qu'il doit faire de la photo (améliorer, décrire...), sinon vide")).put("discussion_actuelle", p("boolean", "true quand la personne dit dans cette discussion, ici ou à cette personne, alors qu'elle est dans une conversation WhatsApp ou Messenger. appli et contact restent vides")),
             emptyList()))
         .put(outil("etat_claude", "Va voir dans l'appli Claude si sa tâche est finie. Seulement si la personne demande où en est Claude.", JSONObject(), emptyList()))
         .put(outil("capture_ecran", "Fait une capture d'écran (screenshot) de ce qui est affiché sur le téléphone. Pas pour une vidéo de l'écran.", JSONObject(), emptyList()))
@@ -326,7 +326,7 @@ object Agent {
             "demander_chatgpt" -> return ChatGpt.demarrer(ctx, a.optString("requete"))
             "demander_claude" -> return ClaudeAppli.demarrer(ctx, a.optString("requete"))
             "etat_claude" -> return ClaudeAppli.etat(ctx)
-            "partager_photo" -> return Photos.partager(ctx, a.optString("appli"), a.optString("contact"), a.optString("consigne"))
+            "partager_photo" -> return if (a.optBoolean("discussion_actuelle", false)) Photos.dansDiscussion(ctx) else Photos.partager(ctx, a.optString("appli"), a.optString("contact"), a.optString("consigne"))
             "montrer_photos" -> return Photos.montrer(ctx, a.optString("dossier"), a.optInt("jours", 0))
             "fermer_photos" -> { Photos.vider(); return "C'est fermé." }
             "appeler" -> return Appel.demarrer(ctx, a.optString("contact"), a.optString("numero"))

@@ -76,7 +76,7 @@ object Photos {
     }
 
     // Partage la photo choisie : WhatsApp ou Messenger si demande, sinon le menu Android.
-    fun partager(ctx: Context, appli: String, contact: String = "", consigne: String = ""): String {
+    fun partager(ctx: Context, appli: String, contact: String = "", consigne: String = "", revenir: Boolean = true): String {
         val u = uriChoisie() ?: return "Aucune photo n'est choisie."
         val i = Intent(Intent.ACTION_SEND)
         i.type = "image/*"
@@ -99,7 +99,7 @@ object Photos {
                     "L'accessibilité n'est pas activée, choisis le contact à l'écran."
                 } else {
                     val r = acc.envoyerPhotoA(contact, pkg)
-                    retour(ctx)
+                    if (revenir) retour(ctx)
                     r
                 }
             } else if (direct) "Choisis le contact à l'écran." else "Choisis l'appli à l'écran."
@@ -107,6 +107,17 @@ object Photos {
             Journal.ajouter("[photo] " + e.javaClass.simpleName)
             "Je n'ai pas pu partager la photo."
         }
+    }
+
+    // "Envoie ca dans cette discussion" : lit la discussion WhatsApp ou Messenger ouverte, puis envoie la photo choisie.
+    fun dansDiscussion(ctx: Context): String {
+        if (uriChoisie() == null) return "Aucune photo n'est choisie. Touche une photo dans la fenêtre."
+        val acc = AstraAccess.instance ?: return "L'accessibilité d'Astra n'est pas activée."
+        val d = acc.discussionOuverte()
+            ?: return "Je ne vois pas de discussion WhatsApp ou Messenger ouverte. Dis-moi à qui l'envoyer."
+        Journal.ajouter("[photo] discussion lue : " + d.second + " (" + d.first + ")")
+        val appli = if (d.first.startsWith("com.whatsapp")) "WhatsApp" else "Messenger"
+        return partager(ctx, appli, d.second, "", false)
     }
 
     private fun retour(ctx: Context) {
@@ -153,6 +164,10 @@ object Photos {
         choisie = null
         cache.clear()
         change()
+        if (android.provider.Settings.canDrawOverlays(ctx)) {
+            PhotosFenetre.afficher(ctx)
+            return "Voilà " + res.size + " photos dans la fenêtre flottante. Touche celle que tu veux, puis dis-moi à qui l'envoyer ou dis : dans cette discussion."
+        }
         try {
             val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
             if (i != null) {
