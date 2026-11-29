@@ -6,12 +6,20 @@ import java.io.File
 
 // Memoire des phrases : phrase nettoyee -> outil + parametres, apprise quand l'IA l'a deja traitee avec succes.
 object Appris {
-    // Seuls les outils sans risque et sans contexte sont appris (jamais messages, appels, photos envoyees, questions...).
+    // Appris et rejoues directement.
     private val SURS = setOf(
         "lampe", "minuteur", "alarme", "heure_date", "batterie", "volume", "volume_reglage", "luminosite",
         "wifi_bluetooth", "capture_ecran", "prendre_photo", "prendre_video", "musique_controle", "musique_jouer",
-        "ouvrir_appli", "recherche_web", "transparence_fenetres", "fenetres_taille"
+        "ouvrir_appli", "recherche_web", "transparence_fenetres", "fenetres_taille", "scanner_camera",
+        // appel (garde sa confirmation habituelle), questions, memoire, lecture
+        "appeler", "demander_chatgpt", "demander_claude", "etat_claude", "retenir", "lire_messages",
+        "montrer_photos", "fermer_photos", "vues_statut_whatsapp"
     )
+    // Appris, mais relus a voix haute : Astra attend « oui » avant d'envoyer.
+    private val ENVOIS = setOf("envoyer_whatsapp", "envoyer_message", "envoyer_sms", "partager_photo")
+
+    private val OUI = setOf("oui", "ok", "vas y", "confirme", "d accord", "go", "envoie", "yes")
+    private val NON = setOf("non", "annule", "laisse tomber", "pas maintenant")
     private val ANNULER = setOf(
         "ce n est pas ca", "c est pas ca", "pas ca", "non pas ca", "ce n est pas ce que j ai dit", "oublie ca", "oublie cette regle"
     )
@@ -23,6 +31,9 @@ object Appris {
     private var dernierT = 0L
     private var contexte: Context? = null
     private var cache: JSONObject? = null
+    private var attOutil: String? = null
+    private var attArgs: JSONObject? = null
+    private var attT = 0L
 
     private fun fichier(ctx: Context) = File(ctx.filesDir, "appris.json")
 
@@ -40,16 +51,46 @@ object Appris {
         try { fichier(ctx).writeText(j.toString()) } catch (e: Exception) { }
     }
 
+    private fun faut_confirmer(outil: String, args: JSONObject): Boolean = when (outil) {
+        "envoyer_whatsapp", "envoyer_message", "envoyer_sms" -> args.optString("message").isNotBlank()
+        "partager_photo" -> args.optString("contact").isNotBlank() && args.optString("appli").isNotBlank()
+        else -> false
+    }
+
+    private fun question(outil: String, args: JSONObject): String {
+        val c = args.optString("contact")
+        val m = args.optString("message")
+        return when (outil) {
+            "envoyer_whatsapp" -> "J'envoie « " + m + " » à " + c + " sur WhatsApp. Dis oui pour confirmer."
+            "envoyer_message" -> "J'envoie « " + m + " » à " + c + " sur Messenger. Dis oui pour confirmer."
+            "envoyer_sms" -> "J'envoie « " + m + " » à " + c + " par SMS. Dis oui pour confirmer."
+            else -> "J'envoie la photo à " + c + " sur " + args.optString("appli") + ". Dis oui pour confirmer."
+        }
+    }
+
     // Appele avant l'IA : retourne la reponse si la phrase est connue, null sinon.
     fun chercher(ctx: Context, texte: String): String? {
         contexte = ctx.applicationContext
         val cle = Normaliser.nettoyer(texte)
+        val now = System.currentTimeMillis()
+        val ao = attOutil
+        if (ao != null) {
+            val aa = attArgs ?: JSONObject()
+            val frais = now - attT < 20000L
+            attOutil = null
+            attArgs = null
+            if (frais) {
+                if (cle in OUI) return Agent.faire(ctx, ao, aa)
+                if (cle in NON) return "D'accord, j'annule."
+            }
+        }
         if (cle.isEmpty()) return null
         val j = charger(ctx)
-        val recent = dernierCle != null && System.currentTimeMillis() - dernierT < 120000L
+        val recent = dernierCle != null && now - dernierT < 120000L
         if (cle in TOUT) {
-            cache = JSONObject()
-            sauver(ctx, cache!!)
+            val vide = JSONObject()
+            cache = vide
+            sauver(ctx, vide)
             dernierCle = null
             return "J'ai tout oublié de ce que j'avais appris."
         }
@@ -58,21 +99,36 @@ object Appris {
             j.remove(c)
             sauver(ctx, j)
             dernierCle = null
-            return "D'accord, j'oublie cette règle."
+            return "D'accord, j'oublie cette règle. Dis-moi ce que tu voulais."
         }
         val e = j.optJSONObject(cle) ?: return null
         dernierCle = cle
-        dernierT = System.currentTimeMillis()
+        dernierT = now
+        val outil = e.optString("outil")
         val args = e.optJSONObject("args") ?: JSONObject()
-        return Agent.faire(ctx, e.optString("outil"), args)
+        if (outil in ENVOIS && faut_confirmer(outil, args)) {
+            attOutil = outil
+            attArgs = args
+            attT = now
+            return question(outil, args)
+        }
+        return Agent.faire(ctx, outil, args)
     }
 
     // Appele apres une action reussie de l'IA (un seul outil).
-    fun apprendre(texte: String, outil: String, args: JSONObject) {
+    fun apprendre(texte: String, outil: String, args: JSONObject, resultat: String) {
         val ctx = contexte ?: return
-        if (outil !in SURS) return
+        if (outil !in SURS && outil !in ENVOIS) return
+        if (outil in ENVOIS) {
+            val r = resultat.lowercase()
+            if (outil == "partager_photo") {
+                if (args.optBoolean("discussion_actuelle", false) || args.optString("contact").isBlank() || args.optString("appli").isBlank()) return
+            } else if (!(r.contains("envoyé") && !r.contains(" pas "))) {
+                return
+            }
+        }
         val cle = Normaliser.nettoyer(texte)
-        if (cle.length < 4 || cle.length > 80) return
+        if (cle.length < 4 || cle.length > 120) return
         val j = charger(ctx)
         if (j.has(cle) || j.length() >= 500) return
         j.put(cle, JSONObject().put("outil", outil).put("args", JSONObject(args.toString())))

@@ -376,6 +376,9 @@ object Agent {
         val repAppris = try { Appris.chercher(ctx, texte) } catch (e: Exception) { null }
         if (repAppris != null) {
             Journal.ajouter("[appris] " + repAppris)
+            hist.add(Pair("user", texte))
+            hist.add(Pair("assistant", repAppris))
+            while (hist.size > 12) hist.removeAt(0)
             return repAppris
         }
         // Ordre simple « ouvre <appli> » : pas besoin de l'IA (marche meme si les modeles gratuits sont a leur limite).
@@ -448,7 +451,7 @@ object Agent {
                     if (nom != "demander_chatgpt" && nom != "demander_claude" && nom != "lire_messages" && s.length <= 140 && ressembleEchec(s)) echecs.add(nom + " : " + s) else bons.add(s)
                     resume.add(nom + args.toString().take(150))
                     Etat.finir(k, s)
-                    if (calls.length() == 1 && !ressembleEchec(s)) Appris.apprendre(texte, nom, args)
+                    if (calls.length() == 1 && !ressembleEchec(s)) Appris.apprendre(texte, nom, args, s)
                     if (k < n - 1) Thread.sleep(1200)
                 }
                 if (calls.length() > MAX) sorties.add("Je n'ai fait que les " + MAX + " premières.")
