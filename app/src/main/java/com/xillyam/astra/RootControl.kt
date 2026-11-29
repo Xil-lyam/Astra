@@ -41,7 +41,15 @@ object RootControl {
         val n = java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{M}"), "")
             .replace(Regex("[^a-z]"), "")
-        return Regex("de[vf]e?rr?ou").containsMatchIn(n)
+        val m = java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        val deverAutres = Regex("""\b(ouvre|ouvres|ouvrir|libere|liberer|reveille)( moi)?( le| mon| ce| l| la)? ?(tel|telephone|portable|phone|mobile|smartphone|ecran|session)\b""")
+        val debloque = Regex("""\b(debloqu\w*|unlock|sesame ouvre)\b""")
+        val code = Regex("""\b(tape|entre|rentre|mets|met|saisis|saisi|enleve|retire) (le|mon|ce) (code|pin|mot de passe)\b""")
+        return Regex("de[vf]e?rr?ou").containsMatchIn(n) ||
+            deverAutres.containsMatchIn(m) || debloque.containsMatchIn(m) || code.containsMatchIn(m)
     }
 
     fun deverrouiller(largeur: Int, hauteur: Int, pin: String? = null): Boolean {
