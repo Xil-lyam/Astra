@@ -425,12 +425,61 @@ object Moi {
         return Agent.faire(ctx, x.first, JSONObject(x.second.toString()))
     }
 
+
+    @Volatile private var enAttente: Pair<String, JSONObject>? = null
+    @Volatile private var enAttenteT = 0L
+
+    private fun brutDe(texte: String): List<String> {
+        val s = Normalizer.normalize(texte.lowercase(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
+        return s.split(" ").filter { it.isNotEmpty() }
+    }
+
+    /** Niveau moyen : une question courte, l'action part seulement si tu dis oui. */
+    private fun moyen(t: List<String>): String? {
+        val j = t.joinToString(" ")
+        var q: String? = null
+        var x: Pair<String, JSONObject>? = null
+        val app = ALIAS_APPLI[t.joinToString("")]
+        if (t.size <= 2 && app != null) {
+            q = "Tu veux que j'ouvre " + app + " ?"
+            x = Pair("ouvrir_appli", JSONObject().put("nom", app))
+        } else if (j == "plus fort" || j == "encore plus fort") {
+            q = "Tu veux que je monte le volume ?"
+            x = Pair("volume_reglage", JSONObject().put("action", "monter").put("flux", "musique"))
+        } else if (j == "moins fort" || j == "trop fort") {
+            q = "Tu veux que je baisse le volume ?"
+            x = Pair("volume_reglage", JSONObject().put("action", "baisser").put("flux", "musique"))
+        } else if (j == "trop sombre") {
+            q = "Tu veux que j'augmente la luminosité ?"
+            x = Pair("luminosite", JSONObject().put("action", "plus"))
+        } else if (j == "trop lumineux" || j == "trop clair") {
+            q = "Tu veux que je baisse la luminosité ?"
+            x = Pair("luminosite", JSONObject().put("action", "moins"))
+        }
+        if (q == null || x == null) return null
+        enAttente = x
+        enAttenteT = System.currentTimeMillis()
+        return q
+    }
+
     /** Retourne la phrase à dire, ou null si ce n'est pas pour moi. */
     fun traiter(ctx: Context, texte: String): String? {
+        val att = enAttente
+        if (att != null) {
+            enAttente = null
+            if (System.currentTimeMillis() - enAttenteT < 20000L) {
+                val b = brutDe(texte)
+                if (b.isNotEmpty() && b[0] in setOf("oui", "ouais", "ok", "yes", "yep", "d", "vas", "go", "confirme"))
+                    return Agent.faire(ctx, att.first, att.second)
+                if (b.isNotEmpty() && b[0] in setOf("non", "nan", "nope", "annule", "laisse"))
+                    return "D'accord, j'annule."
+            }
+        }
         val t = tokens(texte)
         if (t.isEmpty() || t.size > 14) return null
         if (t.joinToString(" ") in REFAIRE) return refaire(ctx)
-        val choix = social(ctx, texte, t) ?: decider(ctx, t) ?: return null
+        val choix = social(ctx, texte, t) ?: decider(ctx, t) ?: return moyen(t)
         if (interdit(ctx, Normaliser.nettoyer(texte), choix.first)) return null
         val rep = Agent.faire(ctx, choix.first, choix.second)
         if (choix.first == "appeler" && rep.contains("Dis oui pour confirmer")) Direct.attendreOui()
