@@ -44,7 +44,146 @@ object Regles {
         return total
     }
 
+    // ===== Ajouts locaux : outils d'Astra =====
+    private fun pourcent(t: String): Int? {
+        val tok = jetons(t)
+        val i = tok.indexOf("cent")
+        if (i < 2 || tok[i - 1] != "pour") return null
+        val n = Normaliser.nombreAvant(tok, i - 1)
+        return if (n != null && n in 0..100) n else null
+    }
+
+    private fun nombrePct(t: String): Int? {
+        val p = pourcent(t)
+        if (p != null) return p
+        val tok = jetons(t)
+        if (tok.isEmpty()) return null
+        val n = Normaliser.nombreAvant(tok, tok.size)
+        return if (n != null && n in 0..100) n else null
+    }
+
+    private val blagues = listOf(
+        "Pourquoi les plongeurs plongent-ils toujours en arrière ? Parce que sinon ils tombent dans le bateau.",
+        "Quel est le comble pour un électricien ? De ne pas être au courant.",
+        "Que dit un escargot sur le dos d'une tortue ? Youpi !",
+        "Pourquoi les poissons détestent l'ordinateur ? Parce qu'ils ont peur du net.",
+        "Que fait une fraise sur un cheval ? Tagada, tagada.",
+        "Pourquoi le livre de maths est-il triste ? Parce qu'il a trop de problèmes.",
+        "Qu'est-ce qu'un crocodile qui surveille la pharmacie ? Un Lacoste garde-malade."
+    )
+
     val liste: List<Regle> = listOf(
+        // ----- Luminosite -----
+        Regle("luminosite_max", Regex("^(?=.*\\bluminosite\\b)(?=.*\\b(?:maximum|max|a fond|a 100)\\b)")) { ctx, _, _ ->
+            outil(ctx, "luminosite", JSONObject().put("action", "regler").put("pourcent", 100))
+        },
+        Regle("luminosite_min", Regex("^(?=.*\\bluminosite\\b)(?=.*\\b(?:minimum|min|au plus bas|tout en bas)\\b)")) { ctx, _, _ ->
+            outil(ctx, "luminosite", JSONObject().put("action", "regler").put("pourcent", 5))
+        },
+        Regle("luminosite_valeur", Regex("^(?!.*\\b(?:monte|monter|augmente|augmenter|baisse|baisser|diminue|diminuer|plus|moins)\\b)(?=.*\\bluminosite\\b)(?=.*\\b(?:a|sur|au niveau|regle|regler|mets|met)\\b)")) { ctx, t, _ ->
+            val n = nombrePct(t)
+            if (n == null) null else outil(ctx, "luminosite", JSONObject().put("action", "regler").put("pourcent", n))
+        },
+        // ----- Volume sonnerie / alarme -----
+        Regle("volume_flux", Regex("^(?=.*\\b(?:son|volume|sonnerie)\\b)(?=.*\\b(sonnerie|alarme)\\b)")) { ctx, t, m ->
+            val flux = m.groupValues[1]
+            val action = when {
+                Regex("\\b(?:coupe|couper|mute|silence|silencieux|zero)\\b").containsMatchIn(t) -> "couper"
+                Regex("\\b(?:remets|remet|remettre|reactive|retablis)\\b").containsMatchIn(t) -> "remettre"
+                Regex("\\b(?:monte|monter|augmente|augmenter|plus fort|plus haut)\\b").containsMatchIn(t) -> "monter"
+                Regex("\\b(?:baisse|baisser|diminue|diminuer|moins fort|moins haut|plus bas)\\b").containsMatchIn(t) -> "baisser"
+                else -> ""
+            }
+            if (action.isNotEmpty()) {
+                outil(ctx, "volume_reglage", JSONObject().put("action", action).put("flux", flux))
+            } else {
+                val n = pourcent(t)
+                if (n == null) null else outil(ctx, "volume_reglage", JSONObject().put("action", "niveau").put("flux", flux).put("pourcent", n))
+            }
+        },
+        // ----- Musique -----
+        Regle("musique_pause", Regex("^(?=.*\\b(?:musique|chanson|morceau|titre|lecture)\\b)(?=.*\\b(?:pause|arrete|arreter|stop|stoppe|coupe|couper)\\b)(?!.*\\b(?:joue|jouer|cherche|lance)\\b)")) { ctx, _, _ ->
+            outil(ctx, "musique_controle", JSONObject().put("action", "pause"))
+        },
+        Regle("musique_info", Regex("^(?:qu est ce qui joue|c est quoi cette (?:musique|chanson)|c est quoi ce (?:morceau|titre)|qu est ce que j ecoute|quelle (?:musique|chanson) (?:est ce|joue|c est)(?: en ce moment)?|quel (?:morceau|titre) (?:est ce|joue|c est)(?: en ce moment)?)$")) { ctx, _, _ ->
+            outil(ctx, "musique_controle", JSONObject().put("action", "info"))
+        },
+        Regle("musique_liste", Regex("^(?:(?:montre|affiche|donne|dis|lis)(?: moi)? )?(?:la |ma )?(?:liste|playlist|file d attente)(?: de lecture| de musique)?$|^qu est ce qu il y a (?:dans|sur) (?:la |ma )?(?:liste|playlist)$")) { ctx, _, _ ->
+            outil(ctx, "musique_controle", JSONObject().put("action", "liste"))
+        },
+        Regle("musique_bibliotheque", Regex("^(?:(?:montre|affiche|donne|liste|dis|ouvre)(?: moi)? )?(?:ma bibliotheque|mes musiques|mes chansons|la bibliotheque)(?: (?:de|d|du|des) (.+))?$")) { ctx, _, m ->
+            outil(ctx, "musique_bibliotheque", JSONObject().put("filtre", m.groupValues[1]))
+        },
+        Regle("musique_bibliotheque2", Regex("^(?:quelles|quels) (?:musiques|chansons|morceaux|titres) (?:j ai|ai je|y a t il|il y a)(?: (?:de|d|du|des) (.+))?$")) { ctx, _, m ->
+            outil(ctx, "musique_bibliotheque", JSONObject().put("filtre", m.groupValues[1]))
+        },
+        Regle("musique_doublons", Regex("^(?:supprime|enleve|retire|efface|vire)(?: moi)? (?:tous )?les doublons(?: de (?:la |ma )?(?:musique|playlist|liste|bibliotheque))?$")) { ctx, _, _ ->
+            outil(ctx, "musique_doublons")
+        },
+        Regle("musique_choisir", Regex("^(?:choisis|choisir|prends|prend|joue|selectionne|je prends|je veux)? ?(?:le |la )?(?:numero|choix|n) (.+)$")) { ctx, _, m ->
+            val n = Normaliser.nombre(jetons(m.groupValues[1]))
+            if (n == null || n !in 1..99) null else outil(ctx, "musique_choisir", JSONObject().put("numero", n))
+        },
+        // ----- Reseau (secours sans root) -----
+        Regle("reseau", Regex("^(?=.*\\b(wifi|wi fi|bluetooth|blue tooth)\\b)(?=.*\\b(allume|allumer|active|activer|mets|met|ouvre|coupe|couper|desactive|desactiver|eteins|eteindre|ferme)\\b)")) { ctx, _, m ->
+            val quoi = if (m.groupValues[1].contains("tooth")) "bluetooth" else "wifi"
+            val allumer = m.groupValues[2] in listOf("allume", "allumer", "active", "activer", "mets", "met", "ouvre")
+            outil(ctx, "wifi_bluetooth", JSONObject().put("quoi", quoi).put("allumer", allumer))
+        },
+        // ----- Photos, fenetres -----
+        Regle("fermer_photos", Regex("^(?:ferme|fermer|enleve|enlever|cache|cacher|masque)(?: moi)? (?:les |la |mes )?(?:photos?|galerie|images?)$")) { ctx, _, _ ->
+            outil(ctx, "fermer_photos")
+        },
+        Regle("transparence", Regex("^(?!.*\\b(?:enleve|supprime|retire|sans)\\b)(?=.*\\bfenetres?\\b)(?=.*\\btransparen\\w*\\b)")) { ctx, t, _ ->
+            val n = nombrePct(t) ?: 70
+            outil(ctx, "transparence_fenetres", JSONObject().put("pourcent", n))
+        },
+        // ----- Memoire -----
+        Regle("oublier", Regex("^(?:oublie|efface)(?: moi)? (?:ce que tu sais (?:sur|de)|tout (?:sur|de)|le surnom|le fait que) (.+)$")) { ctx, _, m ->
+            outil(ctx, "oublier", JSONObject().put("sujet", m.groupValues[1]))
+        },
+        // ----- Traduction en direct -----
+        Regle("traduction_stop", Regex("^(?:arrete|arreter|stop|coupe|couper|termine|fin de)(?: la)?(?: traduction| interprete| interpretation)(?: en direct| live)?$|^(?:arrete|arreter) de traduire$|^c est fini la traduction$")) { ctx, _, _ ->
+            outil(ctx, "traduction_live", JSONObject().put("langue", "anglais").put("arreter", true))
+        },
+        Regle("traduction_start", Regex("^(?=.*\\b(?:traduis|traduire|traduction|interprete)\\b)(?=.*\\b(?:direct|live|simultanee|conversation|discussion)\\b)(?=.*\\b(?:en|vers) (anglais|espagnol|allemand|italien|portugais|arabe|chinois|japonais|russe|turc|neerlandais|coreen)\\b)")) { ctx, _, m ->
+            outil(ctx, "traduction_live", JSONObject().put("langue", m.groupValues[1]).put("arreter", false))
+        },
+        // ----- Messages, appel, Claude, statut -----
+        Regle("lire_messages", Regex("^(?:(?:lis|lit|lire|donne|dis|montre)(?: moi)? )?(?:mes |les )?(?:derniers |nouveaux )?messages?(?: recus)?$|^(?:j ai|est ce que j ai|ai je) (?:des |de )?(?:nouveaux |derniers )?messages?(?: recus)?$|^(?:qui m a (?:ecrit|envoye un message)|j ai recu quoi)$")) { ctx, _, _ ->
+            LireMessages.lu = false
+            outil(ctx, "lire_messages")
+        },
+        Regle("effacer_message", Regex("^(?:efface|supprime|annule|retire)(?: moi)? (?:le |mon )?(?:dernier )?message(?: que j ai envoye| envoye)?$")) { ctx, _, _ ->
+            outil(ctx, "effacer_dernier_message")
+        },
+        Regle("annuler_appel", Regex("^(?:annule|annuler|stop|arrete)(?: moi)? (?:l |cet )?appel$")) { ctx, _, _ ->
+            outil(ctx, "annuler_appel")
+        },
+        Regle("etat_claude", Regex("^(?:ou en est claude|claude a fini|claude a t il fini|est ce que claude a fini|tu as des nouvelles de claude)$")) { ctx, _, _ ->
+            outil(ctx, "etat_claude")
+        },
+        Regle("statut_vues", Regex("^(?=.*\\bstatut\\b)(?=.*\\b(?:vues?|vu|regarde)\\b)")) { ctx, _, _ ->
+            outil(ctx, "vues_statut_whatsapp")
+        },
+        // ----- Conversation et petits jeux -----
+        Regle("blague", Regex("^(?:(?:raconte|dis|fais)(?: moi)? (?:une |ta |encore une )?(?:blague|histoire drole)(?: drole)?|une blague|fais moi rire|encore une blague)$")) { _, _, _ ->
+            blagues.random()
+        },
+        Regle("pile_face", Regex("^(?:pile ou face|lance une piece|fais un pile ou face)$")) { _, _, _ ->
+            hasard("Pile !", "Face !")
+        },
+        Regle("de", Regex("^(?:lance|jette|tire) (?:un |le )?de$")) { _, _, _ ->
+            "Le dé est tombé sur " + (1..6).random() + "."
+        },
+        Regle("nombre_hasard", Regex("^(?:donne |choisis |tire |dis )?(?:moi )?un nombre (?:au hasard |aleatoire )?entre (.+) et (.+)$")) { _, _, m ->
+            val a = Normaliser.nombre(jetons(m.groupValues[1]))
+            val b = Normaliser.nombre(jetons(m.groupValues[2]))
+            if (a == null || b == null || b < a) null else "Je choisis " + (a..b).random() + "."
+        },
+        Regle("capacites", Regex("^(?:tu sais faire quoi|que sais tu faire|qu est ce que tu sais faire|tu peux faire quoi|a quoi tu sers|que peux tu faire|aide)$")) { _, _, _ ->
+            "Je peux ouvrir des applis, gérer la musique, régler le volume et la luminosité, mettre un minuteur ou une alarme, appeler, envoyer des messages, prendre des photos, et répondre à tes questions."
+        },
         Regle("heure", Regex("^(?:quelle heure (?:est il|il est|on est)|il est quelle heure|l heure|tu as l heure|t as l heure)$")) { _, _, _ ->
             "Il est " + SimpleDateFormat("HH 'heures' mm", Locale.FRENCH).format(Date()) + "."
         },
