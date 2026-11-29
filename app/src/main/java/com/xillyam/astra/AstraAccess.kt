@@ -966,6 +966,7 @@ class AstraAccess : AccessibilityService() {
     private val pinY = floatArrayOf(0.54f, 0.65f, 0.76f, 0.87f)
 
     fun taperPin(pin: String, l: Int, h: Int): Boolean {
+        Thread.sleep(800)
         for (ch in pin) {
             if (!ch.isDigit()) continue
             val d = ch - '0'
