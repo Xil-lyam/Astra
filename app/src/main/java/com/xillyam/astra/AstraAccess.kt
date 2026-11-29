@@ -115,7 +115,7 @@ class AstraAccess : AccessibilityService() {
     }
 
     // Bouton Envoyer (surtout pas "Envoyer un j'aime")
-    private fun boutonEnvoyer(n: AccessibilityNodeInfo): Boolean {
+    private fun boutonEnvoyerMessenger(n: AccessibilityNodeInfo): Boolean {
         if (saisie(n) || n.isEditable) return false
         val l = norm(libelle(n))
         return l == "envoyer" || l == "send" || l == "envoyer le message" || l == "send message"
@@ -240,7 +240,7 @@ class AstraAccess : AccessibilityService() {
         if (!ecrire(zone, message)) return diag("Je n'ai pas pu écrire le message dans Messenger.")
         Thread.sleep(1000)
 
-        val env = attendre(6000) { parcourir(racine()) { n -> boutonEnvoyer(n) } }
+        val env = attendre(6000) { parcourir(racine()) { n -> boutonEnvoyerMessenger(n) } }
             ?: return diag("Je ne trouve pas le bouton Envoyer.")
         if (!cliquer(env)) return diag("Je n'ai pas pu appuyer sur Envoyer.")
         return "Message envoyé à " + contact + "."

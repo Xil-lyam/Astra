@@ -8,7 +8,17 @@ F = "app/src/main/java/com/xillyam/astra/AstraAccess.kt"
 t = open(F, encoding="utf-8").read()
 
 if "fun attendreMessenger(" in t:
-    print("Déjà appliqué, rien à faire.")
+    # Reparation : une ancienne version du patch avait ajoute une 2e fonction boutonEnvoyer (conflit a la compilation)
+    vieux_def = "    private fun boutonEnvoyer(n: AccessibilityNodeInfo): Boolean {\n        if (saisie(n) || n.isEditable) return false"
+    vieux_appel = "parcourir(racine()) { n -> boutonEnvoyer(n) }"
+    if vieux_def in t or vieux_appel in t:
+        shutil.copy(F, F + ".bak_messenger_repar")
+        t = t.replace(vieux_def, vieux_def.replace("boutonEnvoyer(", "boutonEnvoyerMessenger("), 1)
+        t = t.replace(vieux_appel, "parcourir(racine()) { n -> boutonEnvoyerMessenger(n) }", 1)
+        open(F, "w", encoding="utf-8").write(t)
+        print("Réparation faite : conflit de nom boutonEnvoyer corrigé.")
+    else:
+        print("Déjà appliqué, rien à faire.")
     sys.exit(0)
 
 
@@ -46,7 +56,7 @@ remplacer(
     }
 
     // Bouton Envoyer (surtout pas "Envoyer un j'aime")
-    private fun boutonEnvoyer(n: AccessibilityNodeInfo): Boolean {
+    private fun boutonEnvoyerMessenger(n: AccessibilityNodeInfo): Boolean {
         if (saisie(n) || n.isEditable) return false
         val l = norm(libelle(n))
         return l == "envoyer" || l == "send" || l == "envoyer le message" || l == "send message"
@@ -106,7 +116,7 @@ remplacer(
         if (!ecrire(zone, message)) return diag("Je n'ai pas pu écrire le message dans Messenger.")
         Thread.sleep(1000)
 
-        val env = attendre(6000) { parcourir(racine()) { n -> boutonEnvoyer(n) } }
+        val env = attendre(6000) { parcourir(racine()) { n -> boutonEnvoyerMessenger(n) } }
             ?: return diag("Je ne trouve pas le bouton Envoyer.")
         if (!cliquer(env)) return diag("Je n'ai pas pu appuyer sur Envoyer.")
         return "Message envoyé à " + contact + "."
