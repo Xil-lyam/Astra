@@ -142,6 +142,10 @@ object Appris {
     fun apprendre(texte: String, outil: String, args: JSONObject, resultat: String) {
         val ctx = contexte ?: return
         if (outil !in SURS && outil !in ENVOIS) return
+        // PRUDENT : on n'apprend pas les actions risquées ni les phrases douteuses.
+        if (outil == "recherche_web" || outil == "appeler") return
+        if (Regex("\\d").containsMatchIn(texte)) return
+        if (Regex("\\b(non|pas ca|pas ça|je voulais dire|laisse tomber)\\b", RegexOption.IGNORE_CASE).containsMatchIn(texte)) return
         if (outil in ENVOIS) {
             val r = resultat.lowercase()
             if (outil == "partager_photo") {
