@@ -2,7 +2,11 @@ package com.xillyam.astra
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
@@ -16,6 +20,75 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
+private const val I_LECTURE = 0
+private const val I_PAUSE = 1
+private const val I_SUIVANT = 2
+private const val I_PRECEDENT = 3
+private const val I_CROIX = 4
+
+/** Symbole dessine (triangle, barres, croix) : meme rendu sur tous les telephones, sans emoji. */
+private class Icone(c: Context, private var type: Int) : View(c) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF9ED8FF.toInt()
+        style = Paint.Style.FILL
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val chemin = Path()
+    private val r = RectF()
+
+    fun regler(t: Int) {
+        if (type != t) {
+            type = t
+            invalidate()
+        }
+    }
+
+    private fun triangle(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, cv: Canvas) {
+        chemin.reset()
+        chemin.moveTo(x1, y1)
+        chemin.lineTo(x2, y2)
+        chemin.lineTo(x3, y3)
+        chemin.close()
+        cv.drawPath(chemin, p)
+    }
+
+    override fun onDraw(cv: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val s = minOf(w, h) * 0.30f
+        val cx = w / 2f
+        val cy = h / 2f
+        val rond = s * 0.18f
+        p.style = Paint.Style.FILL
+        when (type) {
+            I_LECTURE -> triangle(cx - s * 0.7f, cy - s, cx + s, cy, cx - s * 0.7f, cy + s, cv)
+            I_PAUSE -> {
+                r.set(cx - s * 0.8f, cy - s, cx - s * 0.2f, cy + s)
+                cv.drawRoundRect(r, rond, rond, p)
+                r.set(cx + s * 0.2f, cy - s, cx + s * 0.8f, cy + s)
+                cv.drawRoundRect(r, rond, rond, p)
+            }
+            I_SUIVANT -> {
+                triangle(cx - s, cy - s, cx + s * 0.5f, cy, cx - s, cy + s, cv)
+                r.set(cx + s * 0.6f, cy - s, cx + s * 1.0f, cy + s)
+                cv.drawRoundRect(r, rond, rond, p)
+            }
+            I_PRECEDENT -> {
+                triangle(cx + s, cy - s, cx - s * 0.5f, cy, cx + s, cy + s, cv)
+                r.set(cx - s * 1.0f, cy - s, cx - s * 0.6f, cy + s)
+                cv.drawRoundRect(r, rond, rond, p)
+            }
+            I_CROIX -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = s * 0.34f
+                cv.drawLine(cx - s * 0.8f, cy - s * 0.8f, cx + s * 0.8f, cy + s * 0.8f, p)
+                cv.drawLine(cx + s * 0.8f, cy - s * 0.8f, cx - s * 0.8f, cy + s * 0.8f, p)
+            }
+        }
+    }
+}
+
 /** Fenetre flottante du lecteur Musique : titre en cours, commandes et liste des titres. */
 object MusiqueFenetres {
     @Volatile var visible = false
@@ -25,7 +98,7 @@ object MusiqueFenetres {
     private var wm: WindowManager? = null
     private var racine: LinearLayout? = null
     private var titre: TextView? = null
-    private var boutonLecture: TextView? = null
+    private var boutonLecture: Icone? = null
     private var conteneurListe: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var tailleListe = -1
@@ -84,14 +157,9 @@ object MusiqueFenetres {
         }
     }
 
-    private fun bouton(c: Context, texte: String, action: () -> Unit): TextView =
-        TextView(c).apply {
-            text = texte
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(0xFF9ED8FF.toInt())
-            setPadding(dp(c, 8), dp(c, 6), dp(c, 8), dp(c, 6))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    private fun bouton(c: Context, type: Int, action: () -> Unit): Icone =
+        Icone(c, type).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(c, 44), 1f)
             setOnClickListener {
                 action()
                 ui.postDelayed({ majTexte() }, 500L)
@@ -121,11 +189,8 @@ object MusiqueFenetres {
             maxLines = 2
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val fermer = TextView(c).apply {
-            text = "✕"
-            textSize = 20f
-            setTextColor(0xFF9ED8FF.toInt())
-            setPadding(dp(c, 10), dp(c, 4), dp(c, 4), dp(c, 4))
+        val fermer = Icone(c, I_CROIX).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(c, 38), dp(c, 38))
             setOnClickListener { masquer() }
         }
         entete.addView(t)
@@ -151,10 +216,10 @@ object MusiqueFenetres {
         }
 
         val ligne = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
-        val bl = bouton(c, "▶") { Thread { Musique.basculer() }.start() }
-        ligne.addView(bouton(c, "⏮") { Thread { Musique.precedent() }.start() })
+        val bl = bouton(c, I_LECTURE) { Thread { Musique.basculer() }.start() }
+        ligne.addView(bouton(c, I_PRECEDENT) { Thread { Musique.precedent() }.start() })
         ligne.addView(bl)
-        ligne.addView(bouton(c, "⏭") { Thread { Musique.suivant() }.start() })
+        ligne.addView(bouton(c, I_SUIVANT) { Thread { Musique.suivant() }.start() })
 
         val lc = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         val sv = ScrollView(c).apply {
@@ -189,7 +254,7 @@ object MusiqueFenetres {
         val t = Musique.titreCourant()
         val a = Musique.artisteCourant()
         titre?.text = if (t.isEmpty()) "Aucune musique" else if (a.isEmpty()) t else t + " — " + a
-        boutonLecture?.text = if (Musique.joue()) "⏸" else "▶"
+        boutonLecture?.regler(if (Musique.joue()) I_PAUSE else I_LECTURE)
         val noms = Musique.titresListe()
         val cur = Musique.courantIndex()
         if (noms.size != tailleListe || cur != indexAffiche) {
