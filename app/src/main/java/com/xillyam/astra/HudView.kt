@@ -197,7 +197,7 @@ class HudView(c: Context) : View(c) {
             W - 10f * d, 56f * d, hp)
         cv.drawText("NET " + reseau, W - 10f * d, 68f * d, hp)
 
-        val enl = if (Mode.eco(context)) 0 else if (Cerveau.bloque && Cerveau.enPause() > 0) 3 else if (Cerveau.enPause() > 0) 2 else 1
+        val enl = if (Cerveau.bloque && Cerveau.enPause() > 0) 3 else if (Cerveau.enPause() > 0) 2 else 1
         val colR = when (enl) { 0 -> Color.GRAY; 1 -> Color.parseColor("#3DDC84"); 2 -> Color.parseColor("#FFB020"); else -> Color.parseColor("#FF4D4D") }
         barre.isAntiAlias = true
         barre.color = Color.argb(140, Color.red(colR), Color.green(colR), Color.blue(colR))
@@ -205,7 +205,7 @@ class HudView(c: Context) : View(c) {
         hp.color = Color.argb(110, Color.red(colR), Color.green(colR), Color.blue(colR))
         hp.textAlign = Paint.Align.RIGHT
         hp.textSize = 6f * d
-        cv.drawText(when (enl) { 0 -> "ECO"; 1 -> "IA OK"; 2 -> "IA LIMITE"; else -> "IA BLOQUEE" } + (if (enl >= 2) " - " + Cerveau.enPause() + " en pause" else ""), W - 26f * d, 82f * d, hp)
+        cv.drawText((if (Mode.eco(context)) "ECO - " else "") + when (enl) { 0 -> "ECO"; 1 -> "IA OK"; 2 -> "IA LIMITE"; else -> "IA BLOQUEE" } + (if (enl >= 2) " - " + Cerveau.enPause() + " en pause" else ""), W - 26f * d, 82f * d, hp)
         val base = H - 26f * d
         for (i in 0 until 14) {
             val h = (0.18f + 0.82f * abs(sin(t * (1.1f + i * 0.37f) + i))) * amp * 44f * d + 2f * d
