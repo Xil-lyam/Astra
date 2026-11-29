@@ -254,7 +254,7 @@ object Agent {
         else if (s % 60 == 0) "${s / 60} minutes"
         else "${s / 60} minutes ${s % 60} secondes"
 
-    private fun faire(ctx: Context, nom: String, a: JSONObject): String {
+    fun faire(ctx: Context, nom: String, a: JSONObject): String {
         when (nom) {
             "musique_retirer" -> return Musique.retirerJson(ctx, a)
             "musique_doublons" -> return Musique.retirerDoublons()
@@ -365,6 +365,12 @@ object Agent {
             Regex("(écran|ecran|téléphone|telephone|déverrouill|deverrouill)", RegexOption.IGNORE_CASE).containsMatchIn(texte) &&
             Regex("(c'est|c est|retiens|retenir|enregistre|mémorise|memorise|souviens|note)", RegexOption.IGNORE_CASE).containsMatchIn(texte)) {
             return "Pour ta sécurité, je ne retiens pas ton code à la voix. Tape-le dans les paramètres, au champ code PIN de l'écran."
+        }
+        // Regles hors ligne (heure, batterie, lampe, volume, minuteur...) : pas besoin de l'IA.
+        val repRegle = try { Regles.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repRegle != null) {
+            Journal.ajouter("[regle] " + repRegle)
+            return repRegle
         }
         // Ordre simple « ouvre <appli> » : pas besoin de l'IA (marche meme si les modeles gratuits sont a leur limite).
         val simple = OuvrirAppli.extraire(texte)
