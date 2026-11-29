@@ -8,6 +8,7 @@ object Journal {
 
     fun ajouter(texte: String) {
         lignes.add(texte)
+        BullesFlottantes.nouvelleLigne(texte)
         while (lignes.size > 8) lignes.removeAt(0)
     }
 

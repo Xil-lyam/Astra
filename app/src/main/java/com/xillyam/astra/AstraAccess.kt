@@ -21,7 +21,7 @@ class AstraAccess : AccessibilityService() {
                 .replace(Regex("\\s+"), " ").trim()
     }
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() { instance = this; BullesFlottantes.init(this) }
     override fun onUnbind(intent: Intent?): Boolean { instance = null; return super.onUnbind(intent) }
     override fun onDestroy() { instance = null; super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
