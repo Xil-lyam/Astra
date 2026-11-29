@@ -150,7 +150,7 @@ object MusiqueFenetres {
         ui.post {
             visible = false
             ui.removeCallbacks(rafraichir)
-            try { racine?.let { wm?.removeView(it) } } catch (e: Exception) { }
+            Fenetres.retirer(racine, wm)
             racine = null
             titre = null
             boutonLecture = null
@@ -199,24 +199,6 @@ object MusiqueFenetres {
         entete.addView(t)
         entete.addView(fermer)
 
-        var x0 = 0
-        var y0 = 0
-        var tx = 0f
-        var ty = 0f
-        t.setOnTouchListener { _, e ->
-            val p = params
-            if (p != null) {
-                when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { x0 = p.x; y0 = p.y; tx = e.rawX; ty = e.rawY }
-                    MotionEvent.ACTION_MOVE -> {
-                        p.x = x0 + (e.rawX - tx).toInt()
-                        p.y = y0 + (e.rawY - ty).toInt()
-                        try { wm?.updateViewLayout(racine, p) } catch (ex: Exception) { }
-                    }
-                }
-            }
-            true
-        }
 
         val ligne = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
         val bl = bouton(c, I_LECTURE) { Thread { Musique.basculer() }.start() }
@@ -256,12 +238,14 @@ object MusiqueFenetres {
             p.width = (zw0 * rx).toInt().coerceIn(dp(c, 180), dm.widthPixels)
             sv.layoutParams.height = (zh0 * ry).toInt().coerceIn(dp(c, 60), (dm.heightPixels * 0.8f).toInt())
             sv.requestLayout()
+            Fenetres.recadrer(r)
             try { wm?.updateViewLayout(racine, p) } catch (ex: Exception) { }
         }
         r.onPinchEnd = {
             prefs.edit().putInt("mf_w", p.width).putInt("mf_h", sv.layoutParams.height).apply()
         }
         w.addView(r, p)
+        Fenetres.ajouter(c, w, r, p, t, sv, "mf") { masquer() }
         racine = r
         titre = t
         boutonLecture = bl

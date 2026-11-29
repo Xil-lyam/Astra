@@ -203,6 +203,8 @@ object Agent {
             JSONObject().put("numero", p("integer", "Numéro du morceau dans la fenêtre de choix")), listOf("numero")))
         .put(outil("transparence_fenetres", "Règle la transparence des fenêtres flottantes d'Astra.",
             JSONObject().put("pourcent", p("integer", "Opacité de 20 (très transparent) à 100 (opaque)")), listOf("pourcent")))
+        .put(outil("fenetres_taille", "Réduit ou agrandit en même temps toutes les fenêtres flottantes ouvertes d'Astra (musique, photos, choix de morceau). Pour « rétrécis les fenêtres », « réduis les fenêtres », « agrandis les fenêtres », « zoome les fenêtres ».",
+            JSONObject().put("action", p("string", "reduire ou agrandir")).put("pourcent", p("integer", "De combien en pourcentage, 20 si non précisé")), listOf("action")))
 
     private fun ressembleEchec(s: String): Boolean {
         val t = s.lowercase(Locale.FRENCH)
@@ -257,6 +259,7 @@ object Agent {
             "musique_doublons" -> return Musique.retirerDoublons()
             "musique_choisir" -> return Musique.choisirNumero(ctx, a.optInt("numero", 0))
             "transparence_fenetres" -> return Transparence.regler(ctx, a.optInt("pourcent", 70) / 100f)
+            "fenetres_taille" -> return Fenetres.taille(ctx, a.optString("action", "reduire"), a.optInt("pourcent", 20))
             "luminosite" -> return Systeme.luminosite(ctx, a.optString("action", "regler"), a.optInt("pourcent", 50))
             "volume_reglage" -> return Systeme.volume(ctx, a.optString("action", "niveau"), a.optString("flux", "musique"), a.optInt("pourcent", 50))
             "wifi_bluetooth" -> return Systeme.reseau(ctx, a.optString("quoi", "wifi"), a.optBoolean("allumer", true))
