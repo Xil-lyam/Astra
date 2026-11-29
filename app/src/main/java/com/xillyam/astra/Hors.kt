@@ -28,6 +28,8 @@ object Hors {
     fun repondre(ctx: Context, texte: String): String? {
         val n = Epure.nettoyer(Nombres.convertir(norm(texte)))
         try {
+            val sv = Souvenir.repondre(ctx, n)
+            if (sv != null) return sv
             val plus = HorsPlus.repondre(ctx, n)
             if (plus != null) return plus
             if (n.contains("quelle heure") || (n.contains("l heure") && n.contains("il est"))) {
@@ -142,7 +144,7 @@ object Hors {
         if (ap != null) {
             val cible = ap.groupValues[1].trim()
             val chiffres = cible.filter { it.isDigit() }
-            return if (chiffres.length >= 6) Appel.demarrer(ctx, "", chiffres) else Appel.demarrer(ctx, cible, "")
+            return if (chiffres.length >= 6) Appel.demarrer(ctx, "", chiffres) else Appel.demarrer(ctx, Souvenir.contact(ctx, cible), "")
         }
         // Applis : "ouvre WhatsApp", "lance YouTube" (le déverrouillage est traité avant)
         val ou = Regex("^(?:astra )?(?:ouvre|ouvrir|lance|lancer)(?: moi)? (?:l |la |le |les |mon |ma )?(.+)$").find(n)
