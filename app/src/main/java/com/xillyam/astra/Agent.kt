@@ -261,6 +261,7 @@ object Agent {
 
     fun faire(ctx: Context, nom: String, a: JSONObject): String {
         Moi.noter(nom, a)
+        PhrasesRatees.suite(ctx, nom)
         when (nom) {
             "musique_retirer" -> return Musique.retirerJson(ctx, a)
             "musique_doublons" -> return Musique.retirerDoublons()

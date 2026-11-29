@@ -465,6 +465,11 @@ object Moi {
 
     /** Retourne la phrase à dire, ou null si ce n'est pas pour moi. */
     fun traiter(ctx: Context, texte: String): String? {
+        PhrasesRatees.oublier()
+        val b0 = brutDe(texte)
+        if (b0.any { it.startsWith("phrase") } && b0.any { it.startsWith("rat") } &&
+            b0.any { it in setOf("envoie", "donne", "montre", "copie", "exporte", "liste") })
+            return PhrasesRatees.exporter(ctx)
         val att = enAttente
         if (att != null) {
             enAttente = null
