@@ -73,6 +73,13 @@ object Regles {
     )
 
     val liste: List<Regle> = listOf(
+        Regle("choix", Regex("^(?:(?:choisis|decide|decides|tranche)(?: pour moi)?|tu choisis|lequel (?:tu preferes|preferes tu|tu choisis|choisis tu))(?: entre)? (.+)$")) { _, _, m ->
+            val opts = m.groupValues[1].split(Regex("\\s+ou bien\\s+|\\s+ou\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+            if (opts.size < 2) null else {
+                val c = opts.random()
+                hasard("Je choisis $c.", "Moi, je prendrais $c.", "Je dirais $c.", "Va pour $c.")
+            }
+        },
         // ----- Luminosite -----
         Regle("luminosite_max", Regex("^(?=.*\\bluminosite\\b)(?=.*\\b(?:maximum|max|a fond|a 100)\\b)")) { ctx, _, _ ->
             outil(ctx, "luminosite", JSONObject().put("action", "regler").put("pourcent", 100))
