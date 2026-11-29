@@ -115,7 +115,7 @@ class MainActivity : Activity() {
             taches.visibility = if (voirTaches) View.VISIBLE else View.GONE
             defil.visibility = if (voirTaches) View.GONE else View.VISIBLE
             val nouvelEtat = if (!Journal.actif) "ASTRA EST ARRÊTÉE"
-                else if (Etat.parle) "ASTRA PARLE..."
+                else if (Etat.parle) "ASTRA PARLE... (touche pour couper)"
                 else if (Etat.reflechit) "ANALYSE EN COURS..."
                 else "EN ÉCOUTE : dis « Astra, ... »"
             if (etat.text.toString() != nouvelEtat) {
@@ -599,6 +599,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.08f
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(10), dp(8), dp(10))
+            setOnClickListener { AstraService.couper() }
         }
 
         val demarrer = bouton("DÉMARRER") {

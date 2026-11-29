@@ -30,6 +30,8 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         const val RATE = 16000
         @Volatile var voix: ((String) -> Unit)? = null
         @Volatile var ordreAgent = ""
+        @Volatile var coupeur: (() -> Unit)? = null
+        fun couper() { coupeur?.invoke() }
         const val SYSTEME = "Tu t'appelles Astra, assistant vocal en français sur un téléphone Android. " +
             "Réponds en 1 ou 2 phrases courtes, sans markdown ni emoji."
         val APPEL = Regex("\\b(astr|ostra|hastra|aster|estra|asra|ahstra|hastr)\\w*")
@@ -80,6 +82,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         Etat.parle = false
         Etat.reflechit = false
         voix = null
+        coupeur = null
         actif = false
         Journal.actif = false
         tts?.shutdown()
@@ -100,6 +103,14 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             override fun onError(utteranceId: String?) { finirParole() }
         })
         ttsPret = true
+        coupeur = {
+            if (parle) {
+                tts?.stop()
+                finirParole()
+                dernier = System.currentTimeMillis()
+                Journal.ajouter("(parole interrompue)")
+            }
+        }
         voix = { t ->
             dernier = System.currentTimeMillis()
             Journal.ajouter("Astra : " + t)
@@ -159,6 +170,8 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         var coupeSilence = 0
         var dernierCoupe = 0L
         var prec2: ByteArray? = null
+        var echo = 0.0
+        var debutVu = 0L
         try {
             while (actif) {
                 val n = rec.read(buf, 0, buf.size)
@@ -171,7 +184,17 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                     for (i in 0 until n) s2 += buf[i].toDouble() * buf[i].toDouble()
                     val r2 = sqrt(s2 / n)
                     val o2 = versOctets(buf, n)
-                    if (r2 > 2200.0 && maintenant - debutParle > 1200) {
+                    // Seuil adaptatif : on mesure d'abord le volume de la voix d'Astra (1,5 s), puis on
+                    // detecte une voix nettement plus forte (la tienne, pres du micro).
+                    if (debutParle != debutVu) { debutVu = debutParle; echo = 0.0 }
+                    val chaud = maintenant - debutParle < 1500
+                    val seuilCoupe = if (chaud) 1.0e9 else maxOf(1800.0, echo * 2.2)
+                    if (chaud) {
+                        echo = if (echo == 0.0) r2 else echo * 0.75 + r2 * 0.25
+                    } else if (r2 <= seuilCoupe) {
+                        echo = echo * 0.98 + r2 * 0.02
+                    }
+                    if (r2 > seuilCoupe) {
                         if (coupe.size() == 0) prec2?.let { coupe.write(it) }
                         coupe.write(o2)
                         coupeSilence = 0
@@ -180,15 +203,16 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                         coupeSilence++
                     }
                     prec2 = o2
-                    if (coupe.size() > 0 && (coupeSilence >= 5 || coupe.size() > 100000)) {
+                    if (coupe.size() > 0 && (coupeSilence >= 3 || coupe.size() > 100000)) {
                         val d = coupe.toByteArray()
                         coupe.reset()
                         coupeSilence = 0
-                        if (d.size > 12000 && maintenant - dernierCoupe > 3000) {
+                        if (d.size > 12000 && maintenant - dernierCoupe > 1500) {
                             dernierCoupe = maintenant
                             try {
                                 val t = transcrire(d).lowercase(Locale.FRENCH)
-                                if (APPEL.containsMatchIn(t) && Regex("arr[eê]te|tais-toi|tais toi|silence|chut|stop").containsMatchIn(t)) {
+                                val nbMots = t.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+                                if (Regex("arr[eê]te|tais-toi|tais toi|silence|chut|stop|ça suffit|ca suffit").containsMatchIn(t) && (APPEL.containsMatchIn(t) || nbMots <= 5)) {
                                     tts?.stop()
                                     finirParole()
                                     dernier = System.currentTimeMillis()
