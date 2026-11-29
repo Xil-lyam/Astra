@@ -366,6 +366,12 @@ object Agent {
             Regex("(c'est|c est|retiens|retenir|enregistre|mémorise|memorise|souviens|note)", RegexOption.IGNORE_CASE).containsMatchIn(texte)) {
             return "Pour ta sécurité, je ne retiens pas ton code à la voix. Tape-le dans les paramètres, au champ code PIN de l'écran."
         }
+        // Reglages par root (Wi-Fi, Bluetooth, mode avion, donnees, localisation) : pas besoin de l'IA.
+        val repReglages = try { Reglages.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repReglages != null) {
+            Journal.ajouter("[reglages] " + repReglages)
+            return repReglages
+        }
         // Regles hors ligne (heure, batterie, lampe, volume, minuteur...) : pas besoin de l'IA.
         val repRegle = try { Regles.traiter(ctx, texte) } catch (e: Exception) { null }
         if (repRegle != null) {
