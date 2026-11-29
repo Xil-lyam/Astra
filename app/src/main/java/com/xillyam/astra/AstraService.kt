@@ -97,6 +97,9 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             return
         }
         tts?.setLanguage(Locale.FRENCH)
+        tts?.setPitch(0.85f)
+        Journal.ajouter("Voix : " + (tts?.voices?.filter { it.locale.language == "fr" }?.joinToString { it.name } ?: ""))
+        tts?.setSpeechRate(1.0f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { Etat.parle = true }
             override fun onDone(utteranceId: String?) { finirParole() }
