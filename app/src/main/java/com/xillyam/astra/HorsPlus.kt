@@ -44,6 +44,7 @@ object HorsPlus {
             return decaler(n) ?: joursAvant(n) ?: pourcentage(n) ?: maths(n) ?: tva(n)
                 ?: conversion(n) ?: capitale(n) ?: stockage(n) ?: reseau(ctx, n)
                 ?: causette(n) ?: enchaine(n) ?: jourDeDate(n) ?: heureVille(n) ?: moisAnnee(n)
+                ?: envoiPhoto(ctx, n) ?: effacerMessage(ctx, n)
                 ?: photos(ctx, n) ?: fenetresPlus(ctx, n) ?: fenetres(ctx, n) ?: camera(ctx, n) ?: musiqueSaut(ctx, n) ?: recherche(ctx, n)
         } catch (e: Exception) { }
         return null
@@ -529,5 +530,87 @@ object HorsPlus {
         derniereRep = r
         tempsSuite = System.currentTimeMillis()
         typeSuite = type
+    }
+
+    private fun sa(t: String): String =
+        java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
+
+    private fun derniereImage(ctx: Context, dossier: String, jours: Int): Long? {
+        val perm = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES
+                   else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        if (ctx.checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+        val sel = ArrayList<String>()
+        val args = ArrayList<String>()
+        if (dossier.isNotEmpty()) {
+            sel.add(android.provider.MediaStore.Images.Media.BUCKET_DISPLAY_NAME + " = ?")
+            args.add(dossier)
+        }
+        if (jours > 0) {
+            sel.add(android.provider.MediaStore.Images.Media.DATE_ADDED + " >= ?")
+            args.add((System.currentTimeMillis() / 1000 - jours * 86400L).toString())
+        }
+        return ctx.contentResolver.query(
+            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(android.provider.MediaStore.Images.Media._ID),
+            if (sel.isEmpty()) null else sel.joinToString(" AND "),
+            if (args.isEmpty()) null else args.toTypedArray(),
+            android.provider.MediaStore.Images.Media.DATE_ADDED + " DESC"
+        )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+    }
+
+    private fun envoiPhoto(ctx: Context, n: String): String? {
+        if (n.length > 120) return null
+        if (!Regex("\\b(envoie|envoyer|partage|partager)\\b").containsMatchIn(n)) return null
+        if (!Regex("\\b(photos?|images?|captures?|screenshots?)\\b").containsMatchIn(n)) return null
+        if (Regex("chat ?gpt|claude|message|sms|statut|video|fichier|document|vocal").containsMatchIn(n)) return null
+        if (Regex("cette discussion|cette conversation|dans la discussion|dans la conversation|\\bici\\b").containsMatchIn(n))
+            return Photos.dansDiscussion(ctx)
+        var appli = ""
+        var reste = n
+        Regex("\\b(?:sur|par|via|dans) (whatsapp|whats app|watsap|whatsap|ouatsap|messenger|messager)\\b").find(reste)?.let {
+            appli = if (it.groupValues[1].startsWith("mess")) "Messenger" else "WhatsApp"
+            reste = reste.removeRange(it.range)
+        }
+        reste = reste.replace(Regex("\\b(?:s il te plait|s il vous plait|stp|svp|maintenant)\\b"), " ").trim()
+        val mc = Regex(".*\\b(?:a|au|aux|pour) (.+)$").find(reste) ?: return null
+        var contact = mc.groupValues[1].trim()
+        if (contact.length < 2 || contact.split(" ").size > 3) return null
+        var resolu = false
+        try {
+            for ((k, v) in Memoire.surnoms(ctx)) {
+                if (sa(k).trim() == contact) { contact = v; resolu = true; break }
+            }
+        } catch (e: Exception) { }
+        if (!resolu) contact = contact.split(" ").joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }
+
+        val capt = Regex("capture|screenshot").containsMatchIn(n)
+        val dossier = if (capt) "Screenshots" else if (Regex("appareil|camera").containsMatchIn(n)) "Camera" else ""
+        val jours = if (n.contains("aujourd hui")) 1 else if (n.contains("hier")) 2 else 0
+        val derniere = Regex("derniere|dernier|recente|toute fraiche").containsMatchIn(n)
+        val quoi: String
+        if (Photos.uriChoisie() != null && !derniere && !capt) {
+            quoi = "la photo choisie"
+        } else {
+            val id = derniereImage(ctx, dossier, jours)
+                ?: return "Je ne trouve pas de photo dans la galerie, ou l'accès aux photos n'est pas autorisé."
+            try {
+                if (Photos.uriChoisie() != Photos.uri(id)) Photos.choisir(id)
+            } catch (e: Exception) { }
+            if (Photos.uriChoisie() != Photos.uri(id))
+                return "Je n'arrive pas à choisir la photo toute seule. " + Photos.montrer(ctx, dossier, jours)
+            quoi = if (capt) "la dernière capture d'écran" else "la dernière photo"
+        }
+        if (appli.isEmpty()) appli = "WhatsApp"
+        val args = org.json.JSONObject().put("appli", appli).put("contact", contact)
+        try { Appris.confirmer("partager_photo", args) } catch (e: Exception) { }
+        return "J'envoie " + quoi + " à " + contact + " sur " + appli + ". Tu confirmes ?"
+    }
+
+    private fun effacerMessage(ctx: Context, n: String): String? {
+        if (n.length > 80) return null
+        if (!Regex("\\b(efface|effacer|supprime|supprimer|annule|annuler|retire|retirer|enleve|enlever)\\b").containsMatchIn(n)) return null
+        if (!Regex("\\b(message|sms|texto)\\b").containsMatchIn(n)) return null
+        if (Regex("\\b(tous|tout|toutes|messages|conversation|discussion|notification|notifications|recu|recus|appel)\\b").containsMatchIn(n)) return null
+        return Effacer.effacer(ctx)
     }
 }

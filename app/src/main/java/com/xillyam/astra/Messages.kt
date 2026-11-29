@@ -33,10 +33,26 @@ object Messages {
         var s = texte.replace('’', '\'').replace('‘', '\'').trim()
         s = appelDebut.replace(s, "")
         s = politesse.replace(s, "")
+        if (attContact.isNotEmpty() && System.currentTimeMillis() - attT < 30000L) {
+            val rep = Regex("^(?:sur |par |en |via )?(whatsapp|watsap|whatsap|ouatsap|whats app|what's app|messenger|messager|sms|texto)[ .!?]*$", OPT).find(s)
+            if (rep != null) {
+                val c = attContact
+                val mm = attMessage
+                attContact = ""
+                attMessage = ""
+                val outil = when (rep.groupValues[1].lowercase()) {
+                    "messenger", "messager" -> "envoyer_message"
+                    "sms", "texto" -> "envoyer_sms"
+                    else -> "envoyer_whatsapp"
+                }
+                return Appris.confirmer(outil, JSONObject().put("contact", c).put("message", mm))
+            }
+        }
         if (interdits.containsMatchIn(s)) return null
         val v = verbe.find(s) ?: return null
         val r = s.substring(v.range.last + 1)
         val trouves = appli.findAll(r).toList()
+        if (trouves.isEmpty()) return sansAppli(r)
         if (trouves.size != 1) return null
         val m = trouves[0]
         val av = r.substring(0, m.range.first).trim()
@@ -70,5 +86,20 @@ object Messages {
         }
         val args = JSONObject().put("contact", contact).put("message", message)
         return Appris.confirmer(outil, args)
+    }
+
+    private var attContact = ""
+    private var attMessage = ""
+    private var attT = 0L
+
+    // « ecris a Maman que j'arrive » sans nom d'appli : on demande laquelle, puis on confirme.
+    private fun sansAppli(r: String): String? {
+        val x = Regex("^[àa]\\s+(.+?)\\s*(?::|\\bque\\b|\\bqu'|\\bpour dire\\b|\\blui dire\\b)\\s*(.+)$", setOf(OPT, RegexOption.DOT_MATCHES_ALL)).find(r.trim()) ?: return null
+        val contact = nom(x.groupValues[1]) ?: return null
+        val message = texteMsg(x.groupValues[2]) ?: return null
+        attContact = contact
+        attMessage = message
+        attT = System.currentTimeMillis()
+        return "Sur quelle appli : WhatsApp, Messenger ou SMS ?"
     }
 }
