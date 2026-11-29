@@ -965,7 +965,43 @@ class AstraAccess : AccessibilityService() {
     private val pinX = floatArrayOf(0.20f, 0.50f, 0.80f)
     private val pinY = floatArrayOf(0.54f, 0.65f, 0.76f, 0.87f)
 
+    private fun toucherAttendre(x: Float, y: Float): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val chemin = android.graphics.Path()
+            chemin.moveTo(x, y)
+            val g = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(chemin, 0L, 80L))
+                .build()
+            val fini = java.util.concurrent.CountDownLatch(1)
+            val cb = object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) { fini.countDown() }
+                override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) { fini.countDown() }
+            }
+            val ok = dispatchGesture(g, cb, android.os.Handler(android.os.Looper.getMainLooper()))
+            if (ok) fini.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            ok
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun taperPin(pin: String, l: Int, h: Int): Boolean {
+        Thread {
+            Thread.sleep(800)
+            for (ch in pin) {
+                if (!ch.isDigit()) continue
+                val d = ch - '0'
+                val col = if (d == 0) 1 else (d - 1) % 3
+                val lig = if (d == 0) 3 else (d - 1) / 3
+                toucherAttendre(l * pinX[col], h * pinY[lig])
+                Thread.sleep(350)
+            }
+        }.start()
+        return true
+    }
+
+    fun taperPinAncien(pin: String, l: Int, h: Int): Boolean {
         Thread.sleep(800)
         for (ch in pin) {
             if (!ch.isDigit()) continue
