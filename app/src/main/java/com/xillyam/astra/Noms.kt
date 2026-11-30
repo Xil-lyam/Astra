@@ -47,7 +47,7 @@ object Noms {
             for (w in dm) {
                 var m = 99
                 for (x in mots) {
-                    val dd = if (w.length >= 3 && x.length >= 3 && (x.contains(w) || w.contains(x))) 0 else dist(w, x)
+                    val dd = if (w.length >= 3 && x.length >= 3 && (x.contains(w) || w.contains(x))) 0 else minOf(dist(w, x), if (Phonetique.proche(w, x)) 1 else 99)
                     if (dd < m) m = dd
                 }
                 val permis = if (w.length <= 4) 1 else 2

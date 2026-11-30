@@ -38,6 +38,9 @@ object Appel {
         for (m in n.split(" ")) {
             if (m.length >= 2 && lev(m, mc) <= tol) return 2
         }
+        for (m in n.split(" ")) {
+            if (m.length >= 2 && Phonetique.proche(m, mc)) return 3
+        }
         return 9
     }
 

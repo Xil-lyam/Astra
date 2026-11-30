@@ -158,6 +158,9 @@ object Musique {
         for (w in p.mots) {
             if (Math.abs(w.length - m.length) <= tol && distance(m, w) <= tol) return true
         }
+        for (w in p.mots) {
+            if (w.length >= 4 && Phonetique.proche(m, w)) return true
+        }
         return false
     }
 

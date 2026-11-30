@@ -86,7 +86,7 @@ object Sms {
             var mini = 99
             val flous = LinkedHashMap<String, String>()
             for ((nom, num) in tous) {
-                val d = AstraAccess.norm(nom).split(" ").minOfOrNull { w -> distance(w, mot) } ?: 99
+                val d = AstraAccess.norm(nom).split(" ").minOfOrNull { w -> minOf(distance(w, mot), if (Phonetique.proche(w, mot)) 1 else 99) } ?: 99
                 if (d > seuil) continue
                 if (d < mini) { mini = d; flous.clear() }
                 if (d == mini) flous[nom] = num

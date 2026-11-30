@@ -31,6 +31,7 @@ object AppLauncher {
             val trouve = apps.firstOrNull { it.first == n }
                 ?: apps.firstOrNull { it.first.contains(n) }
                 ?: apps.firstOrNull { it.first.length >= 3 && n.contains(it.first) }
+                ?: apps.firstOrNull { a -> Phonetique.proche(a.first, n) || a.first.split(" ").any { w -> w.length >= 4 && Phonetique.proche(w, n) } }
             val lancer = trouve?.let { pm.getLaunchIntentForPackage(it.second) }
             if (lancer != null) {
                 lancer.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
