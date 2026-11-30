@@ -377,6 +377,9 @@ object Agent {
     }
 
     const val PAS_LOCAL = "@@pas_local@@"
+    // Alternatives Vosk de la derniere phrase (posees par Local.analyser), pour aider l'IA en ligne.
+    @Volatile var alt: List<String> = emptyList()
+    @Volatile var altT = 0L
 
     fun executer(ctx: Context, cle: String, texte0: String, localSeul0: Boolean = false): String {
         Banc.commande(ctx, texte0)?.let { return it }
@@ -468,9 +471,11 @@ object Agent {
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content", systeme(ctx)))
         for ((r, t) in hist) msgs.put(JSONObject().put("role", r).put("content", t))
-        msgs.put(JSONObject().put("role", "user").put("content", texte))
+        val altIA = if (System.currentTimeMillis() - altT < 30000L && alt.isNotEmpty())
+            " (La reconnaissance vocale locale a aussi entendu : " + alt.joinToString(" / ") + ". Si la phrase ci-dessus n'a pas de sens, choisis la version la plus plausible.)" else ""
+        msgs.put(JSONObject().put("role", "user").put("content", texte + altIA))
         val corps = JSONObject().put("model", MODELE).put("messages", msgs)
-            .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.3).put("reasoning_effort", "low")
+            .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.1).put("reasoning_effort", "low")
 
         val res = Cerveau.appeler(ctx, corps, 6000, 12000)
         val code = res.code

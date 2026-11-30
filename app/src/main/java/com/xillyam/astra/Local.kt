@@ -136,6 +136,7 @@ object Local {
                 if (t.isNotEmpty() && !textes.contains(t)) textes.add(t)
             }
             if (textes.isEmpty()) textes.add("")
+            Agent.alt = textes.drop(1); Agent.altT = System.currentTimeMillis()
             return Analyse(textes, ecart, minMot, if (nSeg > 0) score / nSeg else 0.0)
         } finally {
             r.close()
