@@ -304,7 +304,13 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun traiter(pcm: ByteArray, forcerWhisper: Boolean = false) {
-        val loc = if (forcerWhisper) "" else try { Local.texte(pcm) ?: "" } catch (e: Exception) { "" }
+        val an = if (forcerWhisper) null else try { Local.analyser(pcm) } catch (e: Exception) { null }
+        val loc = if (forcerWhisper) "" else (an?.textes?.firstOrNull() ?: "")
+        if (Local.DEBUG && an != null && loc.isNotBlank()) {
+            Journal.ajouter("[vosk] score=" + an.score.toInt() + " ecart=" + (if (an.ecart > 1.0e8) "-" else an.ecart.toInt().toString()) +
+                " mot=" + (Math.round(an.minMot * 100) / 100.0) + (if (an.douteux) " DOUTE" else "") +
+                (if (an.textes.size > 1) " | alt: " + an.textes.drop(1).joinToString(" / ") else ""))
+        }
         if (loc.isNotBlank() && Messagerie.etape == 0) {
             val nl = Ordres.norm(loc)
             val courte = nl.split(" ").size <= 6
@@ -330,7 +336,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             }
         }
         val localSeul = loc.isNotBlank() && Messagerie.etape == 0 && Interprete.langue == null &&
-            (Mode.eco(this) || loc.trim().split(Regex("\\s+")).size <= 10)
+            (Mode.eco(this) || (loc.trim().split(Regex("\\s+")).size <= 10 && an?.douteux != true))
         val brut = if (localSeul) loc else if (Mode.eco(this)) loc else try { transcrire(pcm) } catch (e: Exception) { "" }
         val secours = if (brut.isBlank() && !localSeul) (try { Local.texte(pcm) ?: "" } catch (e: Exception) { "" }) else ""
         if (secours.isNotBlank()) Journal.ajouter("(Whisper indisponible, écoute locale)")
