@@ -1069,10 +1069,11 @@ class AstraAccess : AccessibilityService() {
                 }
                 Journal.ajouter("PIN : " + lu.first.size + " touches lues" +
                     (if (lu.first.size < 5) " (positions fixes)" else ""))
+                val carte = HashMap<Int, android.graphics.Rect>(lu.first)
                 for (ch in pin) {
                     if (!ch.isDigit()) continue
                     val d = ch - '0'
-                    val r = scannerPin(l, h).first[d]
+                    val r = carte[d] ?: scannerPin(l, h).first[d]
                     if (r != null) {
                         toucherAttendre(r.exactCenterX(), r.exactCenterY())
                     } else {
