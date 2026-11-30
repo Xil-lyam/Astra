@@ -501,7 +501,7 @@ object Agent {
                     resume.add(nom + args.toString().take(150))
                     Etat.finir(k, s)
                     if (calls.length() == 1 && !ressembleEchec(s)) Appris.apprendre(texte, nom, args, s)
-                    if (k < n - 1) Thread.sleep(1200)
+                    if (k < n - 1) Thread.sleep(700)
                 }
                 if (calls.length() > MAX) sorties.add("Je n'ai fait que les " + MAX + " premières.")
                 reponse = sorties.joinToString(" ")
