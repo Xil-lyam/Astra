@@ -223,6 +223,76 @@ class AstraAccess : AccessibilityService() {
         } catch (e: Exception) { Journal.erreur("cartes", e) }
     }
 
+    private fun bas(n: AccessibilityNodeInfo): Int {
+        val r = android.graphics.Rect()
+        try { n.refresh() } catch (e: Exception) { }
+        n.getBoundsInScreen(r)
+        return r.bottom
+    }
+
+    // 4 = nom exact, 3 = commence par le nom, 2 = contient le nom entier, 1 = contient le premier mot
+    private fun scoreNom(label: String, cible: String, mot: String): Int {
+        val l = norm(label)
+        if (l.isEmpty() || barreMeta(l) || libRecherche(l)) return -1
+        if (l.contains("story") || l.contains("histoire")) return -1
+        if (l == cible) return 4
+        if (l.startsWith(cible)) return 3
+        if (l.contains(cible)) return 2
+        if (mot.length >= 3 && l.contains(mot)) return 1
+        return -1
+    }
+
+    private fun choisi(n: AccessibilityNodeInfo, sc: Int): AccessibilityNodeInfo {
+        Journal.ajouter("[recherche] choisi=" + libelle(n).take(40) + " score=" + sc)
+        return n
+    }
+
+    // Cherche le meilleur resultat sous le champ de recherche (nom exact en priorite)
+    private fun meilleurResultat(cible: String, mot: String, ms: Long, minTop: Int): AccessibilityNodeInfo? {
+        val fin = System.currentTimeMillis() + ms
+        var premier = 0L
+        while (System.currentTimeMillis() < fin) {
+            var best: AccessibilityNodeInfo? = null
+            var bs = 0
+            var btop = Int.MAX_VALUE
+            fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+                if (n == null || prof > 40) return
+                if (!saisie(n) && !n.isEditable) {
+                    val sc = scoreNom(libelle(n), cible, mot)
+                    if (sc >= 1) {
+                        val r = android.graphics.Rect()
+                        n.getBoundsInScreen(r)
+                        if (r.top >= minTop && (sc > bs || (sc == bs && r.top < btop))) {
+                            best = n
+                            bs = sc
+                            btop = r.top
+                        }
+                    }
+                }
+                for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+            }
+            visite(racine(), 0)
+            val b = best
+            if (b != null) {
+                if (bs == 4) return choisi(b, bs)
+                if (premier == 0L) premier = System.currentTimeMillis()
+                if (System.currentTimeMillis() - premier > 1800) return choisi(b, bs)
+            }
+            Thread.sleep(150)
+        }
+        return null
+    }
+
+    // Si on est deja dans une conversation / une recherche, on revient a l'accueil de Messenger
+    private fun retourAccueilMessenger() {
+        var k = 0
+        while (k < 3 && parcourir(racine()) { saisie(it) } != null && !principal(false)) {
+            performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            Thread.sleep(900)
+            k++
+        }
+    }
+
     fun envoyer(contact: String, message: String): String {
         val cible = norm(contact)
         if (cible.isEmpty()) return "Je n'ai pas compris le nom."
@@ -241,20 +311,21 @@ class AstraAccess : AccessibilityService() {
         }
         Thread.sleep(1200)
 
-        val direct = attendre(3000) { parcourir(racine()) { n -> ligneConv(n, cible) } }
+        val direct: AccessibilityNodeInfo? = null
         if (direct != null) vue("MESSENGER")
         if (direct != null && cliquer(direct)) {
             Journal.ajouter("[liste] conversation ouverte")
             Thread.sleep(1500)
         } else {
-        val champ = attendre(3000) { parcourir(racine()) { saisie(it) } }
-            ?: ouvrirMeta()
+        retourAccueilMessenger()
+        val champ = ouvrirMeta()
             ?: ouvrirRecherche()
+            ?: attendre(2500) { parcourir(racine()) { saisie(it) } }
             ?: return diag("Je ne trouve pas la recherche.")
         ecrire(champ, contact)
         Thread.sleep(1200)
 
-        val res = attendre(6000) { parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) } }
+        val res = meilleurResultat(cible, mot, 7000, bas(champ))
             ?: return diag("Je ne trouve pas " + contact + " dans Messenger.")
         vue("MESSENGER")
         cliquer(res)
@@ -464,11 +535,7 @@ class AstraAccess : AccessibilityService() {
         ecrire(champ, contact)
         Thread.sleep(1200)
 
-        val res = attendre(5000) {
-            parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspondComplet(libelle(n), cible) }
-        } ?: attendre(4000) {
-            parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
-        } ?: return diag("Je ne trouve pas " + contact + " dans WhatsApp.")
+        val res = meilleurResultat(cible, mot, 8000, bas(champ)) ?: return diag("Je ne trouve pas " + contact + " dans WhatsApp.")
         vue("WHATSAPP")
         cliquer(res)
         Thread.sleep(1500)
