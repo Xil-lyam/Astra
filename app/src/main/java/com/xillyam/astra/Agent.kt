@@ -383,6 +383,7 @@ object Agent {
 
     fun executer(ctx: Context, cle: String, texte0: String, localSeul0: Boolean = false): String {
         Banc.commande(ctx, texte0)?.let { return it }
+        Enrichir.commande(ctx, texte0)?.let { return it }
         if (!Banc.actif) Mode.commande(ctx, texte0)?.let { return it }
         val localSeul = localSeul0 || Mode.eco(ctx)
         if (!localSeul) Interprete.traiter(cle, texte0)?.let { return it }

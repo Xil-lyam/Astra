@@ -214,7 +214,8 @@ object Neurones {
 
     private fun preparer(ctx: Context) {
         val f = File(ctx.filesDir, "appris.json")
-        val m = if (f.exists()) f.lastModified() + f.length() else 0L
+        val fe = File(ctx.filesDir, "enrichi.json")
+        val m = (if (f.exists()) f.lastModified() + f.length() else 0L) + (if (fe.exists()) fe.lastModified() + fe.length() else 0L)
         if (charge && m == marque) return
         if (!charge) { initPoids(); lire(ctx); charge = true }
         marque = m
@@ -240,6 +241,32 @@ object Neurones {
             if (mots.isNotEmpty() && l.none { it.outil == o && it.mots == mots.toSet() })
                 l.add(Ex(o, JSONObject(a), mots.toSet(), traits(mots)))
         }
+        try {
+            if (fe.exists()) {
+                val je = JSONObject(fe.readText())
+                val ke = je.keys()
+                while (ke.hasNext()) {
+                    val k = ke.next()
+                    val outil = k.substringBefore("|")
+                    val arr = je.optJSONArray(k) ?: continue
+                    val attendu: Boolean? = if (outil == "lampe") k.substringAfter("|") == "true" else null
+                    for (i in 0 until arr.length()) {
+                        val mots = Texte.mots(arr.optString(i))
+                        if (mots.isEmpty() || !motCle(outil, mots)) continue
+                        val args: JSONObject
+                        if (attendu != null) {
+                            val a = lampeArgs(mots) ?: continue
+                            if (a.optBoolean("allumer") != attendu) continue
+                            args = a
+                        } else {
+                            args = JSONObject()
+                        }
+                        if (l.none { it.outil == outil && it.mots == mots.toSet() })
+                            l.add(Ex(outil, args, mots.toSet(), traits(mots)))
+                    }
+                }
+            }
+        } catch (e: Exception) { }
         exemples = l
         val v = HashSet<String>()
         for (e in l) v.addAll(e.mots)
