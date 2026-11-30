@@ -20,13 +20,7 @@ object Moi {
     )
     private var cache: JSONObject? = null
 
-    private fun tokens(texte: String): List<String> {
-        val s = Normalizer.normalize(texte.lowercase(), Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
-        val l = s.split(" ").filter { it.isNotEmpty() }.toMutableList()
-        while (l.isNotEmpty() && (l[0] == "astra" || l[0] == "hey" || l[0] == "ok")) l.removeAt(0)
-        return l
-    }
+    private fun tokens(texte: String): List<String> = Texte.mots(texte)
 
     private fun distance(a: String, b: String): Int {
         var prec = IntArray(b.length + 1) { it }

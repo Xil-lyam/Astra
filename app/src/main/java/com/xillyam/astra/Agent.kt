@@ -366,12 +366,13 @@ object Agent {
         val localSeul = localSeul0 || Mode.eco(ctx)
         if (!localSeul) Interprete.traiter(cle, texte0)?.let { return it }
         // Raccourcis vocaux (« quand je dis X c'est Y ») : appris ici, appliques avant toutes les regles.
-        val repAlias = try { Alias.apprendre(ctx, texte0) } catch (e: Exception) { null }
+        val corr0 = Texte.corriger(texte0)
+        val repAlias = try { Alias.apprendre(ctx, corr0) } catch (e: Exception) { null }
         if (repAlias != null) {
             Journal.ajouter("[alias] " + repAlias)
             return repAlias
         }
-        val texte = Corrections.appliquer(Nombres.convertirBrut(try { Alias.appliquer(ctx, texte0) } catch (e: Exception) { texte0 }))
+        val texte = Texte.propre(ctx, corr0)
         val dmRoot = ctx.resources.displayMetrics
         val repRoot = try { RootControl.traiter(ctx, texte, dmRoot.widthPixels, dmRoot.heightPixels) } catch (e: Exception) { null }
         if (repRoot != null) {
@@ -440,7 +441,7 @@ object Agent {
                 }
             }
         }
-        if (localSeul) { val rl = Hors.repondre(ctx, texte0); if (rl != null) return rl; if (Mode.eco(ctx)) PhrasesRatees.noter(ctx, texte0, "eco"); return PAS_LOCAL }
+        if (localSeul) { val rl = Hors.repondre(ctx, texte); if (rl != null) return rl; if (Mode.eco(ctx)) PhrasesRatees.noter(ctx, texte, "eco"); return PAS_LOCAL }
         PhrasesRatees.noter(ctx, texte, "ia")
         LireMessages.lu = false
         val msgs = JSONArray()

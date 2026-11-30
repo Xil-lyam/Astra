@@ -5,12 +5,7 @@ import java.util.Locale
 
 // Règles locales : ordres compris sans IA (ni Whisper ni Groq).
 object Ordres {
-    fun norm(s: String): String {
-        val d = Normalizer.normalize(s.lowercase(Locale.FRENCH), Normalizer.Form.NFD)
-        return d.replace(Regex("\\p{Mn}+"), "")
-            .replace(Regex("[^a-z0-9]+"), " ")
-            .trim()
-    }
+    fun norm(s: String): String = Texte.base(s)
 
     private val ARRET = Regex("\\bstop\\b|\\b(eteins?|eteint|etein|etreinte?|etends)( astra| toi)\\b|\\beteindre astra\\b")
     private val PAUSE = Regex("\\b(pause|pauses|veille)\\b|\\barrete toi\\b|\\bne m ecoutes? plus\\b|\\barrete de m ecouter\\b|\\bmets toi en (pause|veille)\\b")
