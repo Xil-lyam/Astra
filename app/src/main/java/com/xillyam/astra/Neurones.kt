@@ -1,0 +1,235 @@
+package com.xillyam.astra
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.util.Random
+
+// Petit reseau de neurones local (MLP : entree hachee -> 24 neurones -> outils).
+// Entraine sur appris.json, poids gardes dans neurones.bin : il continue d'apprendre au fil des mois.
+// N'agit que pour des outils sans risque, avec une forte probabilite et une phrase apprise proche.
+object Neurones {
+    const val SEUIL = 0.85
+    const val SIM_MIN = 0.5
+    private const val MIN_EXEMPLES = 8
+    private const val D = 2048
+    private const val H = 24
+    private const val LR = 0.05f
+    private val SUR = setOf("lampe", "batterie", "heure_date", "capture_ecran")
+
+    private class Ex(val outil: String, val args: JSONObject, val mots: Set<String>, val traits: IntArray)
+
+    private var classes = ArrayList<String>()
+    private var w1 = FloatArray(D * H)
+    private var b1 = FloatArray(H)
+    private var w2 = FloatArray(0)
+    private var b2 = FloatArray(0)
+    private var nbVus = 0
+    private var marque = -1L
+    private var charge = false
+    private var exemples: List<Ex> = emptyList()
+    private var vocab: Set<String> = emptySet()
+    private val rnd = Random(42)
+
+    private fun initPoids() {
+        classes = ArrayList()
+        w1 = FloatArray(D * H) { (rnd.nextFloat() - 0.5f) * 0.2f }
+        b1 = FloatArray(H) { 0.1f }
+        w2 = FloatArray(0)
+        b2 = FloatArray(0)
+        nbVus = 0
+    }
+
+    private fun fichierPoids(ctx: Context) = File(ctx.filesDir, "neurones.bin")
+
+    private fun lire(ctx: Context) {
+        try {
+            val f = fichierPoids(ctx)
+            if (!f.exists()) return
+            DataInputStream(f.inputStream().buffered()).use { fl ->
+                if (fl.readInt() != 1 || fl.readInt() != D || fl.readInt() != H) return
+                val vus = fl.readInt()
+                val c = fl.readInt()
+                val cl = ArrayList<String>()
+                for (i in 0 until c) cl.add(fl.readUTF())
+                val a = FloatArray(D * H) { fl.readFloat() }
+                val b = FloatArray(H) { fl.readFloat() }
+                val x = FloatArray(c * H) { fl.readFloat() }
+                val y = FloatArray(c) { fl.readFloat() }
+                classes = cl; w1 = a; b1 = b; w2 = x; b2 = y; nbVus = vus
+            }
+        } catch (e: Exception) { initPoids() }
+    }
+
+    private fun sauver(ctx: Context) {
+        try {
+            DataOutputStream(fichierPoids(ctx).outputStream().buffered()).use { o ->
+                o.writeInt(1); o.writeInt(D); o.writeInt(H)
+                o.writeInt(nbVus); o.writeInt(classes.size)
+                for (c in classes) o.writeUTF(c)
+                for (x in w1) o.writeFloat(x)
+                for (x in b1) o.writeFloat(x)
+                for (x in w2) o.writeFloat(x)
+                for (x in b2) o.writeFloat(x)
+            }
+        } catch (e: Exception) { }
+    }
+
+    private fun traits(t: List<String>): IntArray {
+        val s = HashSet<Int>()
+        fun h(x: String) { s.add((x.hashCode() and 0x7fffffff) % D) }
+        for (i in t.indices) {
+            h("w:" + t[i])
+            h("p:" + Phonetique.cle(t[i]))
+            if (i + 1 < t.size) h("b:" + t[i] + "_" + t[i + 1])
+            val w = "^" + t[i] + "\$"
+            for (k in 0..(w.length - 3)) h("c:" + w.substring(k, k + 3))
+        }
+        return s.toIntArray()
+    }
+
+    private fun classe(nom: String): Int {
+        val i = classes.indexOf(nom)
+        if (i >= 0) return i
+        classes.add(nom)
+        val c = classes.size
+        val nw = w2.copyOf(c * H)
+        for (k in (c - 1) * H until c * H) nw[k] = (rnd.nextFloat() - 0.5f) * 0.2f
+        w2 = nw
+        b2 = b2.copyOf(c)
+        return c - 1
+    }
+
+    private fun avant(f: IntArray, hid: FloatArray, p: FloatArray) {
+        for (j in 0 until H) hid[j] = b1[j]
+        for (i in f) {
+            val o = i * H
+            for (j in 0 until H) hid[j] += w1[o + j]
+        }
+        for (j in 0 until H) if (hid[j] < 0f) hid[j] = 0f
+        val c = classes.size
+        var mx = -1.0e9f
+        for (k in 0 until c) {
+            var z = b2[k]
+            val o = k * H
+            for (j in 0 until H) z += w2[o + j] * hid[j]
+            p[k] = z
+            if (z > mx) mx = z
+        }
+        var somme = 0f
+        for (k in 0 until c) {
+            p[k] = Math.exp((p[k] - mx).toDouble()).toFloat()
+            somme += p[k]
+        }
+        for (k in 0 until c) p[k] /= somme
+    }
+
+    private fun pas(f: IntArray, cible: Int) {
+        val c = classes.size
+        val hid = FloatArray(H)
+        val p = FloatArray(c)
+        avant(f, hid, p)
+        val dh = FloatArray(H)
+        for (k in 0 until c) {
+            val dz = p[k] - (if (k == cible) 1f else 0f)
+            val o = k * H
+            for (j in 0 until H) {
+                dh[j] += dz * w2[o + j]
+                w2[o + j] -= LR * dz * hid[j]
+            }
+            b2[k] -= LR * dz
+        }
+        for (j in 0 until H) if (hid[j] <= 0f) dh[j] = 0f
+        for (i in f) {
+            val o = i * H
+            for (j in 0 until H) w1[o + j] -= LR * dh[j]
+        }
+        for (j in 0 until H) b1[j] -= LR * dh[j]
+    }
+
+    private fun jaccard(a: Set<String>, b: Set<String>): Double {
+        val u = a.union(b).size
+        return if (u == 0) 0.0 else a.intersect(b).size.toDouble() / u
+    }
+
+    private fun preparer(ctx: Context) {
+        val f = File(ctx.filesDir, "appris.json")
+        val m = if (f.exists()) f.lastModified() + f.length() else 0L
+        if (charge && m == marque) return
+        if (!charge) { initPoids(); lire(ctx); charge = true }
+        marque = m
+        val l = ArrayList<Ex>()
+        try {
+            if (f.exists()) {
+                val j = JSONObject(f.readText())
+                val ks = j.keys()
+                while (ks.hasNext()) {
+                    val k = ks.next()
+                    val o = j.optJSONObject(k) ?: continue
+                    val outil = o.optString("outil")
+                    if (outil.isEmpty()) continue
+                    val mots = Texte.mots(k)
+                    if (mots.isEmpty()) continue
+                    val args = JSONObject(o.optJSONObject("args")?.toString() ?: "{}")
+                    l.add(Ex(outil, args, mots.toSet(), traits(mots)))
+                }
+            }
+        } catch (e: Exception) { }
+        exemples = l
+        val v = HashSet<String>()
+        for (e in l) v.addAll(e.mots)
+        vocab = v
+        // Apprentissage efface (« oublie tout ») : on repart de zero.
+        if (l.size < nbVus) initPoids()
+        if (l.size < MIN_EXEMPLES) return
+        for (e in l) classe(e.outil)
+        val tours = Math.max(3, Math.min(40, 4000 / l.size))
+        for (t in 0 until tours) {
+            for (i in l.indices.shuffled(rnd)) pas(l[i].traits, classes.indexOf(l[i].outil))
+        }
+        nbVus = l.size
+        sauver(ctx)
+    }
+
+    private fun interdit(ctx: Context, texte: String, outil: String): Boolean = try {
+        val f = File(ctx.filesDir, "erreurs.json")
+        if (!f.exists()) false else {
+            val e = JSONObject(f.readText()).optString(Normaliser.nettoyer(texte))
+            e.isNotEmpty() && (e == outil || e == "*")
+        }
+    } catch (e: Exception) { false }
+
+    @Synchronized
+    fun essayer(ctx: Context, texte: String): String? {
+        if (Regex("\\d").containsMatchIn(texte)) return null
+        preparer(ctx)
+        val ex = exemples
+        if (ex.size < MIN_EXEMPLES || classes.size < 2) return null
+        val t = Texte.mots(texte)
+        if (t.isEmpty()) return null
+        val connus = t.filter { it in vocab }
+        if (connus.isEmpty() || connus.size * 2 < t.size) return null
+        val hid = FloatArray(H)
+        val p = FloatArray(classes.size)
+        avant(traits(t), hid, p)
+        var b = 0
+        for (k in p.indices) if (p[k] > p[b]) b = k
+        val best = classes[b]
+        val pr = p[b].toDouble()
+        if (best !in SUR || pr < SEUIL) return null
+        if (interdit(ctx, texte, best)) return null
+        val ts = t.toSet()
+        var proche: Ex? = null
+        var sim = 0.0
+        for (e in ex) {
+            if (e.outil != best) continue
+            val s = jaccard(ts, e.mots)
+            if (s > sim) { sim = s; proche = e }
+        }
+        if (proche == null || sim < SIM_MIN) return null
+        Journal.ajouter("[neurones] " + best + " p=" + (Math.round(pr * 100) / 100.0) + " sim=" + (Math.round(sim * 100) / 100.0))
+        return Agent.faire(ctx, best, JSONObject(proche.args.toString()))
+    }
+}
