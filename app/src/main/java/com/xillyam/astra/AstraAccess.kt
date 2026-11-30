@@ -88,16 +88,28 @@ class AstraAccess : AccessibilityService() {
         return null
     }
 
+    // libRecherche : formulations élargies (versions récentes de Messenger et WhatsApp)
+    private fun libRecherche(l: String): Boolean =
+        l.startsWith("rechercher") || l.startsWith("search") || l.startsWith("recherche") ||
+            l.startsWith("trouver") || l.startsWith("find") ||
+            l.contains("rechercher ou") || l.contains("search or") || l.contains("search messenger") ||
+            l.contains("rechercher dans") || l.contains("rechercher des")
+
+    private fun idRecherche(n: AccessibilityNodeInfo): Boolean = try {
+        (n.viewIdResourceName ?: "").lowercase().contains("search")
+    } catch (e: Exception) { false }
+
     private fun rechercheBtn(n: AccessibilityNodeInfo): Boolean {
         if (saisie(n)) return false
         val l = norm(libelle(n))
-        return l.startsWith("rechercher") || l.startsWith("search")
+        return libRecherche(l) || idRecherche(n)
     }
 
     // Barre "Demandez a Meta AI" / "Ask Meta AI or search" (le texte change selon la version de Messenger)
     private fun barreMeta(l: String): Boolean =
         l.startsWith("demandez a meta ai") || l.startsWith("demander a meta ai") ||
             l.startsWith("ask meta ai") ||
+            l.startsWith("search or ask") || l.startsWith("rechercher ou demander") || l.startsWith("demandez ou recherchez") ||
             (l.contains("meta ai") && (l.contains("recherch") || l.contains("search")))
 
     private fun enMessenger(): Boolean {
@@ -411,7 +423,7 @@ class AstraAccess : AccessibilityService() {
     private fun barreRecherche(n: AccessibilityNodeInfo): Boolean {
         if (saisie(n) || n.isEditable) return false
         val l = norm(libelle(n))
-        return l.startsWith("rechercher") || l.startsWith("search") ||
+        return libRecherche(l) || idRecherche(n) ||
             l.contains("meta ai ou") || l.contains("meta ai or")
     }
 
