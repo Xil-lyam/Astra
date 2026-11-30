@@ -1,0 +1,3 @@
+ouvrir_appli | ouvre youtube
+ouvrir_appli | ouvre whatsapp
+ouvrir_appli | zorglub bidule

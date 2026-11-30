@@ -621,6 +621,7 @@ class MainActivity : Activity() {
             val lp = { LinearLayout.LayoutParams(0, dp(56), 1f).apply { setMargins(dp(6), dp(8), dp(6), dp(8)) } }
             addView(demarrer, lp())
             addView(arreter, lp())
+            addView(bouton("ENTRAÎNEMENT IA") { if (!EntrainementFenetre.ouvrir(this@MainActivity)) Toast.makeText(this@MainActivity, "Autorise l'affichage par-dessus les autres applications, puis rouvre", Toast.LENGTH_LONG).show() }.apply { textSize = 9f }, lp()) // ASTRA-ENTRAINEMENT
         }
 
         journal = TextView(this).apply {

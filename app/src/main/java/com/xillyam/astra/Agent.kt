@@ -382,6 +382,9 @@ object Agent {
     @Volatile var altT = 0L
 
     fun executer(ctx: Context, cle: String, texte0: String, localSeul0: Boolean = false): String {
+        Entrainement.activite() // ASTRA-ENTRAINEMENT
+        Entrainement.commande(ctx, texte0)?.let { return it }
+        try { Corpus.noter(ctx, texte0) } catch (e: Exception) { }
         Banc.commande(ctx, texte0)?.let { return it }
         Enrichir.commande(ctx, texte0)?.let { return it }
         if (!Banc.actif) Mode.commande(ctx, texte0)?.let { return it }
