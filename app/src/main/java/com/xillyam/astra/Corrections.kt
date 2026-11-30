@@ -17,6 +17,10 @@ object Corrections {
         Pair(Regex("(?i)\\b(?:what'?s ?app|watt?s ?app|ouatsapp|ouatsap|what sapp)\\b"), "whatsapp"),
         Pair(Regex("(?i)\\byou ?tube\\b"), "youtube"),
         Pair(Regex("(?i)\\bface ?book\\b"), "facebook"),
+        Pair(Regex("(?i)\\b(?:le )?(?:bon|banc|banque) (?:d[eé]c[eè]s|d[eé]chets?|d ?essais?|d'essais?|de test)\\b"), "banc d'essai"),
+        Pair(Regex("(?i)\\bdu bts (?:dc|nedc|d ?c)\\b"), "du banc d'essai"),
+        Pair(Regex("(?i)\\bcligne note\\b|\\bclignotes\\b|\\bcligner\\b"), "clignote"),
+        Pair(Regex("(?i)\\bwhat'?s (?:ajeur|ajeure|a jour)\\b"), "whatsapp"),
         Pair(Regex("(?i)\\btik ?tok\\b"), "tiktok"),
         Pair(Regex("(?i)\\b(?:oui[ -]?fi|ouifi)\\b"), "wifi"),
         Pair(Regex("(?<=\\d) (?:foi|foie) (?=\\d)"), " fois ")
