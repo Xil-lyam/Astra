@@ -46,6 +46,18 @@ object Classifieur {
         return if (u == 0) 0.0 else a.intersect(b).size.toDouble() / u
     }
 
+    // Jusqu'a n phrases apprises proches, avec leur outil, pour guider l'IA en ligne.
+    fun proches(ctx: Context, texte: String, n: Int = 3): String {
+        charger(ctx)
+        val t = Texte.mots(texte).toSet()
+        if (t.isEmpty()) return ""
+        val l = exemples.map { Pair(jaccard(t, it.mots), it) }
+            .filter { it.first >= 0.3 }.sortedByDescending { it.first }.take(n)
+        if (l.isEmpty()) return ""
+        return " (Phrases proches deja comprises : " +
+            l.joinToString(" ; ") { it.second.mots.joinToString(" ") + " -> " + it.second.outil } + ".)"
+    }
+
     fun essayer(ctx: Context, texte: String): String? {
         if (Regex("\\d").containsMatchIn(texte)) return null
         charger(ctx)

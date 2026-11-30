@@ -473,7 +473,7 @@ object Agent {
         for ((r, t) in hist) msgs.put(JSONObject().put("role", r).put("content", t))
         val altIA = if (System.currentTimeMillis() - altT < 30000L && alt.isNotEmpty())
             " (La reconnaissance vocale locale a aussi entendu : " + alt.joinToString(" / ") + ". Si la phrase ci-dessus n'a pas de sens, choisis la version la plus plausible.)" else ""
-        msgs.put(JSONObject().put("role", "user").put("content", texte + altIA))
+        msgs.put(JSONObject().put("role", "user").put("content", texte + altIA + (try { Classifieur.proches(ctx, texte) } catch (e: Exception) { "" })))
         val corps = JSONObject().put("model", MODELE).put("messages", msgs)
             .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.1).put("reasoning_effort", "low")
 
