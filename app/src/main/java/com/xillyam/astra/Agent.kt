@@ -397,7 +397,8 @@ object Agent {
             Journal.ajouter("[alias] " + repAlias)
             return repAlias
         }
-        val texte = Texte.propre(ctx, corr0)
+        val texte = Accent.substituer(ctx, Texte.propre(ctx, corr0))
+        Accent.attente(ctx, texte)?.let { Journal.ajouter("[accent] " + it); return it }
         val dmRoot = ctx.resources.displayMetrics
         val repRoot = if (Banc.actif) null else try { RootControl.traiter(ctx, texte, dmRoot.widthPixels, dmRoot.heightPixels) } catch (e: Exception) { null }
         if (repRoot != null) {
@@ -442,6 +443,15 @@ object Agent {
             while (hist.size > 12) hist.removeAt(0)
             return repAppris
         }
+        // Accent : mots mal prononces (comparaison mot a mot et par sons aux phrases apprises).
+        val repAccent = try { Accent.chercher(ctx, texte) } catch (e: Exception) { null }
+        if (repAccent != null) {
+            Journal.ajouter("[accent] " + repAccent)
+            hist.add(Pair("user", texte))
+            hist.add(Pair("assistant", repAccent))
+            while (hist.size > 12) hist.removeAt(0)
+            return repAccent
+        }
         // Cerveau local (Moi) : ordres simples compris sans IA, avant l'appel réseau.
         val repMoi = try { Moi.traiter(ctx, texte) } catch (e: Exception) { null }
         if (repMoi != null) {
@@ -477,7 +487,7 @@ object Agent {
         for ((r, t) in hist) msgs.put(JSONObject().put("role", r).put("content", t))
         val altIA = if (System.currentTimeMillis() - altT < 30000L && alt.isNotEmpty())
             " (La reconnaissance vocale locale a aussi entendu : " + alt.joinToString(" / ") + ". Si la phrase ci-dessus n'a pas de sens, choisis la version la plus plausible.)" else ""
-        msgs.put(JSONObject().put("role", "user").put("content", texte + altIA + (try { Classifieur.proches(ctx, texte) } catch (e: Exception) { "" })))
+        msgs.put(JSONObject().put("role", "user").put("content", texte + altIA + (try { Classifieur.proches(ctx, texte) } catch (e: Exception) { "" }) + Accent.indice()))
         val corps = JSONObject().put("model", MODELE).put("messages", msgs)
             .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.1).put("reasoning_effort", "low")
 
@@ -532,6 +542,7 @@ object Agent {
                     resume.add(nom + args.toString().take(150))
                     Etat.finir(k, s)
                     if (calls.length() == 1 && !ressembleEchec(s)) Appris.apprendre(texte, nom, args, s)
+                    if (calls.length() == 1 && !ressembleEchec(s)) { try { Accent.apres(ctx, texte, nom, args) } catch (e: Exception) { } }
                     if (k < n - 1) Thread.sleep(700)
                 }
                 if (calls.length() > MAX) sorties.add("Je n'ai fait que les " + MAX + " premières.")
