@@ -9,7 +9,16 @@ object Corrections {
         "whatsapp", "youtube", "facebook", "musique", "appelle", "recherche", "traduis",
         "decris", "agrandis", "retrecis", "fenetres", "batterie", "stockage", "capitale",
         "kilometres", "celsius", "fahrenheit", "calcule", "multiplie", "galerie", "camera",
-        "volume", "torche", "reveille"
+        "volume", "torche", "reveille", "lampe", "clignote", "capture", "photo", "video", "selfie",
+        "silence", "ecran", "suivant", "precedent", "eteins", "allume", "baisse", "monte", "augmente",
+        "diminue", "ouvre", "cherche", "desactive", "active", "reduis", "filme", "prends", "messenger", "wifi"
+    )
+
+    // Mots francais courants : jamais corriges, meme s'ils sonnent comme une commande.
+    private val COURANTS = setOf(
+        "film", "films", "mont", "monts", "monde", "coupe", "coupes", "lance", "lances", "base", "bases",
+        "sans", "sens", "cent", "pris", "prix", "bans", "banc", "ecrit", "actif", "actifs", "acte", "actes",
+        "ouvert", "ouvrir", "offre", "baisser", "monter", "photos", "videos", "cherchent", "ouvres"
     )
 
     private val phrases = listOf(
@@ -58,11 +67,12 @@ object Corrections {
                 val m = jeton.find(w)
                 if (m == null) { sortie.add(w); continue }
                 val k = cle(m.groupValues[2])
-                if (k.length < 6 || k in vocab) { sortie.add(w); continue }
+                if (k.length < 4 || k in vocab || k in COURANTS) { sortie.add(w); continue }
                 var trouve = ""
                 var nb = 0
                 for (v in vocab) {
-                    if (Math.abs(v.length - k.length) <= 1 && dist(k, v) == 1) { trouve = v; nb++ }
+                    if ((k.length >= 6 && Math.abs(v.length - k.length) <= 1 && dist(k, v) == 1) ||
+                        Phonetique.cle(k) == Phonetique.cle(v)) { trouve = v; nb++ }
                 }
                 if (nb == 1) {
                     sortie.add(m.groupValues[1] + trouve + m.groupValues[3])
