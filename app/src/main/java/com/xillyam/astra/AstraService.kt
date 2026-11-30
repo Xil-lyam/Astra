@@ -310,7 +310,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
 
     private fun traiter(pcm: ByteArray, forcerWhisper: Boolean = false) {
         val an = if (forcerWhisper) null else try { Local.analyser(pcm) } catch (e: Exception) { null }
-        val loc = if (forcerWhisper) "" else (an?.textes?.firstOrNull { Banc.reconnu(it) } ?: an?.textes?.firstOrNull() ?: "")
+        val loc = if (forcerWhisper) "" else (an?.textes?.firstOrNull { Banc.reconnu(it) } ?: Historique.choisir(this, an?.textes ?: emptyList()))
         if (Local.DEBUG && an != null && loc.isNotBlank()) {
             Journal.ajouter("[vosk] score=" + an.score.toInt() + " ecart=" + (if (an.ecart > 1.0e8) "-" else an.ecart.toInt().toString()) +
                 " mot=" + (Math.round(an.minMot * 100) / 100.0) + (if (an.douteux) " DOUTE" else "") +
