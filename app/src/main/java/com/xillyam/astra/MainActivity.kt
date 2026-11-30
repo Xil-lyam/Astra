@@ -652,6 +652,48 @@ class MainActivity : Activity() {
         colonne.addView(ligne)
         colonne.addView(zone, LinearLayout.LayoutParams(-1, 0, 1f))
 
+        // QUESTION_ECRITE : champ pour écrire une question ou un ordre à Astra
+        val champQ = EditText(this).apply {
+            hint = "Écris une question ou un ordre"
+            setHintTextColor(Color.parseColor("#5E86A8"))
+            setTextColor(CYAN)
+            textSize = 14f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            maxLines = 3
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+        }
+        var voixQ = false
+        val btnVoix = TextView(this).apply {
+            text = "🔇"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { voixQ = !voixQ; text = if (voixQ) "🔊" else "🔇" }
+        }
+        val envoyerQ = {
+            val q = champQ.text.toString().trim()
+            if (q.isNotEmpty()) {
+                champQ.setText("")
+                Journal.ajouter("Toi : " + q)
+                Thread {
+                    val cleQ = (prefs.getString("cle", "") ?: "").trim().ifEmpty { BuildConfig.GROQ_KEY }
+                    val rep = try { Agent.executer(this@MainActivity, cleQ, q) } catch (e: Exception) { "Je n'ai pas pu faire ça." }
+                    Journal.ajouter("Astra : " + rep)
+                    if (voixQ) Photos.parole?.invoke(rep)
+                }.start()
+            }
+        }
+        champQ.setOnEditorActionListener { _, _, _ -> envoyerQ(); true }
+        val btnEnvoyer = bouton("ENVOYER") { envoyerQ() }
+        val ligneQ = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(champQ, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(btnVoix)
+            addView(btnEnvoyer, LinearLayout.LayoutParams(dp(96), dp(48)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        }
+        colonne.addView(ligneQ, LinearLayout.LayoutParams(-1, -2))
+
         cle = EditText(this).apply {
             hint = "Clé Groq"
             setHintTextColor(Color.parseColor("#5E86A8"))
