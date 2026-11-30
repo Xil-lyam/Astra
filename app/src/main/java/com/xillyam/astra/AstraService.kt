@@ -230,7 +230,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                     coupe.reset()
                     coupeSilence = 0
                 }
-                if (parle || maintenant - finParle < 450) {
+                if (parle || maintenant - finParle < 1200) {
                     pcm.reset()
                     enParole = false
                     silence = 0
