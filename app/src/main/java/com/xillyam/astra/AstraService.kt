@@ -241,8 +241,9 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                 var somme = 0.0
                 for (i in 0 until n) somme += buf[i].toDouble() * buf[i].toDouble()
                 val rms = sqrt(somme / n)
-                val seuil = maxOf(250.0, bruit * 3) // MURMURE : plancher abaissé
-                if (rms > seuil * 0.7 && rms < 2500.0) {
+                val ecouteMurmure = !(parle || Etat.parle || System.currentTimeMillis() - finParle < 2500L) // ECOUTE_MURMURE
+                val seuil = maxOf(if (ecouteMurmure) 250.0 else 700.0, bruit * 3)
+                if (ecouteMurmure && rms > seuil * 0.7 && rms < 2500.0) {
                     val g = minOf(8.0, 2500.0 / rms)
                     for (i in 0 until n) buf[i] = (buf[i] * g).toInt().coerceIn(-32768, 32767).toShort()
                 }
