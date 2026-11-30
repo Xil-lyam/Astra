@@ -1,3 +1,4 @@
+// CHALEUR_50
 // ASTRA-ENTRAINEMENT
 package com.xillyam.astra
 
@@ -221,10 +222,10 @@ object Entrainement {
     private fun raisonPause(ctx: Context, enSession: Boolean, forcer: Boolean): String? {
         if (enPause(ctx)) return "pause manuelle"
         val b = batterie(ctx)
-        if (b.tempDixiemes > 400) return "téléphone trop chaud"
+        if (b.tempDixiemes > 500) return "téléphone trop chaud"
         try {
             val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
-            if (Build.VERSION.SDK_INT >= 29 && pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) {
+            if (Build.VERSION.SDK_INT >= 29 && pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
                 return "téléphone trop chaud"
             }
             if (!forcer && !b.branche && pm.isPowerSaveMode) return "mode économie d'énergie"
