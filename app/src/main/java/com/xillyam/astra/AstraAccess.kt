@@ -996,16 +996,108 @@ class AstraAccess : AccessibilityService() {
         }
     }
 
+    // Lit les touches du clavier PIN sur l'ecran de verrouillage (positions reelles, pas devinees).
+    private fun lirePin(
+        n: AccessibilityNodeInfo?, l: Int, h: Int,
+        touches: MutableMap<Int, android.graphics.Rect>,
+        entrer: Array<android.graphics.Rect?>, prof: Int
+    ) {
+        if (n == null || prof > 16) return
+        try {
+            val pk = n.packageName?.toString() ?: ""
+            val r = android.graphics.Rect()
+            n.getBoundsInScreen(r)
+            if ((pk.contains("systemui") || pk.contains("keyguard")) &&
+                r.width() > 0 && r.height() > 0 && r.width() < l / 2 && r.centerY() > h * 0.35f
+            ) {
+                val id = n.viewIdResourceName ?: ""
+                val txt = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").trim()
+                val bas = txt.lowercase()
+                val touche = n.isClickable || n.parent?.isClickable == true ||
+                    id.contains("key") || id.contains("digit") || id.contains("num")
+                if (touche && txt.isNotEmpty() && txt[0].isDigit() && (txt.length == 1 || !txt[1].isLetterOrDigit())) {
+                    val d = txt[0] - '0'
+                    if (!touches.containsKey(d)) touches[d] = r
+                } else if (entrer[0] == null &&
+                    (id.endsWith("key_enter") || bas == "entrer" || bas == "enter" || bas == "valider")
+                ) {
+                    entrer[0] = r
+                }
+            }
+            for (i in 0 until n.childCount) lirePin(n.getChild(i), l, h, touches, entrer, prof + 1)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun scannerPin(l: Int, h: Int): Pair<Map<Int, android.graphics.Rect>, android.graphics.Rect?> {
+        val touches = HashMap<Int, android.graphics.Rect>()
+        val entrer = arrayOfNulls<android.graphics.Rect>(1)
+        lirePin(rootInActiveWindow, l, h, touches, entrer, 0)
+        if (touches.size < 5) {
+            try {
+                for (w in windows) lirePin(w.root, l, h, touches, entrer, 0)
+            } catch (e: Exception) {
+            }
+        }
+        return Pair(touches, entrer[0])
+    }
+
     fun taperPin(pin: String, l: Int, h: Int): Boolean {
         Thread {
-            Thread.sleep(800)
-            for (ch in pin) {
-                if (!ch.isDigit()) continue
-                val d = ch - '0'
-                val col = if (d == 0) 1 else (d - 1) % 3
-                val lig = if (d == 0) 3 else (d - 1) / 3
-                toucherAttendre(l * pinX[col], h * pinY[lig])
-                Thread.sleep(350)
+            // Pendant la saisie seulement, Astra a le droit de lire l'ecran de verrouillage.
+            var anciens: Array<String>? = null
+            var flagsAvant = 0
+            try {
+                val i1 = serviceInfo
+                if (i1 != null) {
+                    anciens = i1.packageNames
+                    flagsAvant = i1.flags
+                    i1.packageNames = null
+                    i1.flags = i1.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                    serviceInfo = i1
+                }
+            } catch (e: Exception) {
+            }
+            try {
+                Thread.sleep(700)
+                var essai = 0
+                var lu = scannerPin(l, h)
+                while (lu.first.size < 5 && essai < 12) {
+                    Thread.sleep(400)
+                    lu = scannerPin(l, h)
+                    essai++
+                }
+                Journal.ajouter("PIN : " + lu.first.size + " touches lues" +
+                    (if (lu.first.size < 5) " (positions fixes)" else ""))
+                for (ch in pin) {
+                    if (!ch.isDigit()) continue
+                    val d = ch - '0'
+                    val r = scannerPin(l, h).first[d]
+                    if (r != null) {
+                        toucherAttendre(r.exactCenterX(), r.exactCenterY())
+                    } else {
+                        val col = if (d == 0) 1 else (d - 1) % 3
+                        val lig = if (d == 0) 3 else (d - 1) / 3
+                        toucherAttendre(l * pinX[col], h * pinY[lig])
+                    }
+                    Thread.sleep(350)
+                }
+                Thread.sleep(400)
+                val fin = scannerPin(l, h).second
+                if (fin != null) {
+                    toucherAttendre(fin.exactCenterX(), fin.exactCenterY())
+                    Journal.ajouter("PIN : touche Entrer appuyée")
+                }
+            } finally {
+                try {
+                    val i2 = serviceInfo
+                    if (i2 != null && anciens != null) {
+                        i2.packageNames = anciens
+                        i2.flags = flagsAvant
+                        serviceInfo = i2
+                    }
+                } catch (e: Exception) {
+                }
             }
         }.start()
         return true
