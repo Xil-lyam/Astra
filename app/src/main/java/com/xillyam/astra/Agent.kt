@@ -230,7 +230,7 @@ object Agent {
                 "puis propose UNE solution simple (autre orthographe du nom, réessayer, faire autrement). Termine par une question courte."))
             msgs.put(JSONObject().put("role", "user").put("content", "Demande : " + demande + ". Résultat de l'échec : " + echecs))
             val corps = JSONObject().put("messages", msgs).put("temperature", 0.3).put("reasoning_effort", "low")
-            val res = Cerveau.appeler(ctx, corps, 10000, 20000, true)
+            val res = Cerveau.appeler(ctx, corps, 6000, 12000, true)
             val code = res.code
             val rep = res.rep
             if (code != 200) return echecs
@@ -450,7 +450,7 @@ object Agent {
         val corps = JSONObject().put("model", MODELE).put("messages", msgs)
             .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.3).put("reasoning_effort", "low")
 
-        val res = Cerveau.appeler(ctx, corps, 15000, 30000)
+        val res = Cerveau.appeler(ctx, corps, 6000, 12000)
         val code = res.code
         val rep = res.rep
         if (code == -1) {

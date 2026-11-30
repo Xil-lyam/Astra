@@ -23,8 +23,8 @@ object Cerveau {
 
     // Les noms changent avec le temps : un nom inconnu est simplement ignore (on passe au suivant).
     private val GROQ = listOf(
-        "openai/gpt-oss-120b",
         "openai/gpt-oss-20b",
+        "openai/gpt-oss-120b",
         "meta-llama/llama-4-scout-17b-16e-instruct",
         "llama-3.3-70b-versatile",
         "qwen/qwen3-32b"
