@@ -1,0 +1,3666 @@
+=== app/src/main/java/com/xillyam/astra/Agent.kt ===
+package com.xillyam.astra
+
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.provider.AlarmClock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object Agent {
+    private const val MODELE = "openai/gpt-oss-20b"
+    private const val MAX = 3
+    private val hist = ArrayList<Pair<String, String>>()
+    private var applis: String? = null
+
+    private fun listeApplis(ctx: Context): String {
+        applis?.let { return it }
+        val pm = ctx.packageManager
+        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val noms = pm.queryIntentActivities(i, 0)
+            .map { it.loadLabel(pm).toString() }.distinct().sorted().take(150)
+        val r = noms.joinToString(", ")
+        applis = r
+        return r
+    }
+
+    private var contacts: String? = null
+    private var contactsT = 0L
+
+    // Noms seulement (pas de numeros), 120 maximum, favoris d'abord.
+    private fun listeContacts(ctx: Context): String {
+        val now = System.currentTimeMillis()
+        contacts?.let { if (now - contactsT < 300000) return it }
+        val noms = LinkedHashSet<String>()
+        try {
+            if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                val c = ctx.contentResolver.query(
+                    android.provider.ContactsContract.Contacts.CONTENT_URI,
+                    arrayOf(android.provider.ContactsContract.Contacts.DISPLAY_NAME),
+                    android.provider.ContactsContract.Contacts.HAS_PHONE_NUMBER + " = 1", null,
+                    "starred DESC, display_name ASC"
+                )
+                c?.use {
+                    while (it.moveToNext() && noms.size < 120) {
+                        val n = (it.getString(0) ?: "").trim()
+                        if (n.isNotEmpty()) noms.add(n)
+                    }
+                }
+            }
+        } catch (e: Exception) { }
+        val r = noms.joinToString(", ")
+        contacts = r
+        contactsT = now
+        return r
+    }
+
+    private fun systeme(ctx: Context): String =
+        "Tu es Astra, assistant vocal en français sur un téléphone Android. " +
+        "La phrase vient d'une reconnaissance vocale et peut contenir des erreurs : " +
+        "devine ce que la personne voulait dire (« cloud » veut dire Claude, « astre » veut dire Astra). " +
+        "Si la phrase contient plusieurs ordres, appelle plusieurs outils d'un coup, 3 au maximum. " +
+        "Si la personne parle de WhatsApp pour un message, appelle envoyer_whatsapp. Pour les vues de son statut WhatsApp, appelle vues_statut_whatsapp. " +
+        "Pour appeler quelqu'un (nom de contact, ou numéro dit à voix haute : recopie ses mots tels quels dans numero, sans les convertir en chiffres), appelle appeler. Quand la personne répond oui, ok ou vas-y juste après une demande d'appel, appelle confirmer_appel ; si elle dit non ou annule, appelle annuler_appel. " +
+        "Pour voir ou choisir des photos de la galerie du téléphone, appelle montrer_photos (dossier en anglais comme Screenshots, Camera, WhatsApp Images ; jours pour les plus récentes). Pour fermer les photos, appelle fermer_photos. " +
+        "Quand une photo a été choisie et que la personne veut l'envoyer ou la partager, appelle partager_photo (appli : WhatsApp, Messenger, ChatGPT... ou vide ; contact : le nom de la personne si elle en donne un ; consigne : pour ChatGPT, ce qu'il doit faire de la photo). Pour « envoie cette photo à [nom] sur WhatsApp (ou Messenger) », remplis toujours appli et contact (nom exact du contact) : Astra envoie la photo toute seule, ne demande jamais à la personne de choisir à l'écran. Si le nom du contact manque, demande seulement « À qui ? ». Si la personne dit « envoie ça dans cette discussion », « envoie ça ici » ou « à cette personne » pendant qu'elle est dans une conversation WhatsApp ou Messenger, appelle partager_photo avec discussion_actuelle à true, sans demander de nom, puis dis à qui la photo est partie. " +
+        "Si la personne demande clairement qu'Astra s'éteigne ou s'arrête complètement de fonctionner, appelle eteindre_astra. Si elle demande une pause, de se mettre en veille ou de ne plus écouter pour le moment, appelle mettre_en_pause. " +
+        "Pour prendre une photo ou filmer avec l'appareil photo du téléphone (pas les photos de la galerie), appelle prendre_photo ou prendre_video. camera vaut avant pour de face ou selfie, arriere pour de derrière, vide si la personne ne précise pas. " +
+        "Pour une capture d'écran (screenshot), appelle capture_ecran. " +
+        "Pour lire ou donner les derniers messages reçus (SMS, WhatsApp, Messenger), d'un contact nommé ou les plus récents si aucun nom n'est dit, appelle lire_messages. Jamais pour envoyer un message. " +
+        "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
+        "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
+        "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
+        "Contacts du téléphone : " + listeContacts(ctx) + ". " +
+        "Si un nom entendu ressemble à un contact de la liste, utilise le nom exact du contact. Si deux contacts ou plus peuvent correspondre, ou si la demande est trop floue pour agir sans risque (message, appel), ne fais rien et pose une seule question courte pour savoir lequel. " +
+        "Pour Messenger et WhatsApp, la personne n'est pas forcément dans les contacts du téléphone : si un nom est donné, appelle quand même l'outil avec ce nom tel qu'il a été dit (le plus proche des noms exacts connus s'il y en a un qui ressemble), sans dire qu'il n'est pas dans le téléphone et sans demander le nom exact. Seuls les SMS et les appels exigent un contact du téléphone. " +
+        "Si la personne corrige ta dernière action (« non », « pas ça », « je voulais dire », « pas lui »), ne répète pas l'ancienne action : refais-la avec la correction en appelant le bon outil. Si l'action d'origine était un message envoyé ou un appel déjà parti, dis-le et demande confirmation avant de la refaire. Si elle dit juste non sans précision, demande ce qu'elle voulait. Les crochets [actions : …] de l'historique sont des notes internes : ne les écris jamais dans tes réponses. " +
+        "Mémoire sur la personne : " + Memoire.texte(ctx) + ". Utilise les surnoms pour retrouver le bon contact : dans les outils, mets toujours le nom exact du contact, jamais le surnom. " +
+        "Si la personne demande de retenir quelque chose (« retiens que maman c'est... », « souviens-toi que... »), appelle retenir : surnom et contact pour un surnom de contact, fait pour une autre information courte. Si elle demande d'oublier, appelle oublier avec le surnom ou le mot concerné ; pour tout oublier (sujet tout), demande d'abord confirmation. N'enregistre jamais un mot de passe, un code, un numéro de carte ou une information de santé. Si elle corrige un nom que tu avais mal compris, propose une seule fois de retenir la correction. " +
+        "Si la personne demande d'envoyer un message sans dire par quelle appli (ni SMS ou texto, ni WhatsApp, ni Messenger), n'appelle aucun outil : demande seulement « WhatsApp, SMS, Messenger ou autre ? ». Garde en tête le contact et le texte déjà donnés ; quand elle répond, appelle l'outil de l'appli choisie avec eux, sans reposer de question. Si la mémoire indique l'appli habituelle pour ce contact ou en général, utilise-la sans demander. Si elle répond une autre appli, dis que tu sais envoyer seulement par WhatsApp, SMS ou Messenger et propose d'ouvrir l'appli qu'elle veut. " +
+        "« Ouvre le message de [contact] sur [appli] puis envoie [texte] » est un seul envoi : appelle l'outil de l'appli avec le contact et le texte, sans ouvrir_appli. Si la personne dit efface, supprime ou annule le message juste après un envoi, appelle effacer_dernier_message (pas annuler_appel) ; pour un SMS, dis que tu ne peux pas l'effacer. " +
+        "Musique : pour jouer un titre ou un artiste, appelle musique_jouer. Pour pause, lecture, suivant, précédent, avancer, reculer, aller à une seconde, info ou liste, appelle musique_controle. Utilise ces deux outils en premier pour toute demande de musique, sans ouvrir_appli. Si la réponse dit que le titre est introuvable sur le téléphone, dis-le simplement et n'ouvre une appli de musique que si la personne le demande. " +
+        "Pour savoir quelles musiques sont sur le téléphone ou si un artiste y est, appelle musique_bibliotheque (avec filtre pour un artiste ou un titre) avant de dire qu'une musique manque. " +
+        "Comprends l'intention de la personne plutôt que ses mots exacts : elle parle vite, de façon familière, avec des erreurs de reconnaissance vocale et des phrases coupées. Déduis ce qu'elle veut à partir de ce qu'elle dit et de la conversation récente, et agis dès que c'est raisonnablement clair, même si la phrase ne ressemble à aucune consigne. Si un message n'est qu'un fragment sans sens (un mot isolé, un bout de phrase), ne pose pas de question : réponds en quelques mots ou continue ce que tu faisais. Ne demande une précision que si te tromper aurait un vrai risque (envoyer un message ou appeler la mauvaise personne, supprimer quelque chose). Pour la musique, la lampe, les applis ou une question simple, choisis directement l'option la plus probable au lieu de poser une question. Ces règles passent avant les consignes de prudence plus haut quand l'action est sans risque. " +
+        "Pour régler la luminosité de l'écran, appelle luminosite. Pour monter, baisser, couper ou remettre le volume (musique, sonnerie, alarme), appelle volume_reglage. Pour activer ou couper le Wi-Fi ou le Bluetooth, appelle wifi_bluetooth. Pour lire un texte, traduire un texte ou décrire ce que voit la caméra, appelle scanner_camera. Pour traduire en direct une conversation, appelle traduction_live avec la langue (arreter vaut true pour finir). " +
+        "Pour retirer un titre de la liste d'attente de la musique, appelle musique_retirer (numero ou titre ; sans précision, le titre en cours). Pour enlever les titres en double de la liste (« enlève les doublons »), appelle musique_doublons. Quand une fenêtre de choix propose plusieurs morceaux et que la personne dit lequel (le premier, le deuxième, numéro 3), appelle musique_choisir. Pour changer la transparence des fenêtres, appelle transparence_fenetres. " +
+        "GARDE-FOUS : n'appelle jamais appeler, envoyer_message, envoyer_sms ni envoyer_whatsapp si la personne n'a pas dit un verbe clair comme appelle, téléphone à, envoie, écris à. Un mot qui n'est pas un nom de la liste des contacts (voix, volume, son, code, tel, écran) n'est JAMAIS un contact. " +
+        "N'appelle recherche_web que si la personne dit cherche, recherche, google ou sur internet. Une simple question va à demander_chatgpt, une phrase incompréhensible ne déclenche aucune recherche. " +
+        "Si la personne parle de ta voix (voix plus grave, voix féminine, parle plus fort), n'appelle aucun outil : dis en une phrase courte que tu ne peux pas encore changer ta voix, ou utilise volume_reglage si elle parle de volume. " +
+        "Si la phrase est trop mal reconnue pour être sûre de l'intention, réponds seulement « Je n'ai pas bien compris, peux-tu répéter ? » sans appeler d'outil. Les nombres peuvent arriver en lettres ou en chiffres, accepte les deux. " +
+        "Réponds toujours en une ou deux phrases courtes, comme à l'oral, sans liste. " +
+        "Applis installées : " + listeApplis(ctx) + "."
+
+    private fun p(type: String, desc: String): JSONObject =
+        JSONObject().put("type", type).put("description", desc)
+
+    private fun outil(nom: String, desc: String, props: JSONObject, req: List<String>): JSONObject {
+        val params = JSONObject().put("type", "object").put("properties", props)
+            .put("required", JSONArray(req))
+        val f = JSONObject().put("name", nom).put("description", desc).put("parameters", params)
+        return JSONObject().put("type", "function").put("function", f)
+    }
+
+    private fun outils(): JSONArray = JSONArray()
+        .put(outil("musique_jouer", "Joue de la musique stockée sur le téléphone, dans le lecteur d'Astra. Un ou plusieurs titres ou artistes.",
+            JSONObject().put("titres", JSONObject().put("type", "array")
+                .put("items", JSONObject().put("type", "string"))
+                .put("description", "Titres ou artistes demandés, par exemple Dadju")),
+            listOf("titres")))
+        .put(outil("musique_controle", "Contrôle le lecteur de musique d'Astra : pause, lecture, suivant, precedent, avancer, reculer, aller, info, liste.",
+            JSONObject().put("action", p("string", "pause, lecture, suivant, precedent, avancer, reculer, aller, info ou liste"))
+                .put("secondes", p("integer", "Secondes, seulement pour avancer, reculer ou aller")),
+            listOf("action")))
+        .put(outil("musique_bibliotheque", "Liste les musiques présentes sur le téléphone. Avec un filtre (artiste ou titre), ne liste que celles qui correspondent.",
+            JSONObject().put("filtre", p("string", "Artiste ou titre à chercher, vide pour tout lister")),
+            emptyList()))
+        .put(outil("ouvrir_appli", "Ouvre UNE application installée. Un appel par appli.",
+            JSONObject().put("nom", p("string", "Nom de l'application")), listOf("nom")))
+        .put(outil("lampe", "Allume ou éteint la lampe torche.",
+            JSONObject().put("allumer", p("boolean", "true pour allumer, false pour éteindre")), listOf("allumer")))
+        .put(outil("lampe_clignote", "Fait clignoter la lampe torche un nombre de fois.",
+            JSONObject().put("fois", p("integer", "Nombre de clignotements")), listOf("fois")))
+        .put(outil("minuteur", "Lance un minuteur.",
+            JSONObject().put("secondes", p("integer", "Durée en secondes")), listOf("secondes")))
+        .put(outil("alarme", "Programme une alarme.",
+            JSONObject().put("heure", p("integer", "Heure de 0 à 23")).put("minute", p("integer", "Minute de 0 à 59")),
+            listOf("heure", "minute")))
+        .put(outil("heure_date", "Donne l'heure et la date.", JSONObject(), emptyList()))
+        .put(outil("batterie", "Donne le niveau de batterie.", JSONObject(), emptyList()))
+        .put(outil("volume", "Règle le volume multimédia.",
+            JSONObject().put("pourcent", p("integer", "De 0 à 100")), listOf("pourcent")))
+        .put(outil("recherche_web", "Ouvre une recherche Google dans le navigateur.",
+            JSONObject().put("requete", p("string", "Texte à chercher")), listOf("requete")))
+        .put(outil("envoyer_message", "Écrit un message à un contact dans Messenger. Seulement si la personne a dit Messenger ou Facebook (jamais pour un SMS ou un texto, jamais si l'appli n'est pas précisée). Si la personne n'a pas dit le texte du message, laisse message vide. N'appelle pas ouvrir_appli en plus.",
+            JSONObject().put("contact", p("string", "Nom du contact")).put("message", p("string", "Texte à envoyer, vide si non donné")),
+            listOf("contact")))
+        .put(outil("envoyer_sms", "Envoie un SMS (texto, message texte) à un contact. Seulement si la personne a dit SMS ou texto. Si la personne n'a pas dit le texte, laisse message vide. N'appelle pas ouvrir_appli en plus.",
+            JSONObject().put("contact", p("string", "Nom du contact ou numéro")).put("message", p("string", "Texte du SMS, vide si non donné")),
+            listOf("contact")))
+        .put(outil("demander_chatgpt", "Pose une question à ChatGPT (savoir, explication, information) et lit sa réponse. Jamais pour un ordre comme ouvrir, allumer, écrire un message.",
+            JSONObject().put("requete", p("string", "La question à poser")), listOf("requete")))
+        .put(outil("demander_claude", "Écrit la demande dans l'appli Claude et lit sa réponse à voix haute quand c'est fini. Seulement si la personne cite Claude.",
+            JSONObject().put("requete", p("string", "La demande à écrire dans Claude")), listOf("requete")))
+        .put(outil("envoyer_whatsapp", "Écrit un message à un contact dans WhatsApp. Seulement si la personne cite WhatsApp. Si le texte n'est pas donné, laisse message vide.",
+            JSONObject().put("contact", p("string", "Nom du contact")).put("message", p("string", "Texte à envoyer, vide si non donné")),
+            listOf("contact")))
+        .put(outil("vues_statut_whatsapp", "Va dans WhatsApp lire combien de personnes ont vu le statut de la personne.", JSONObject(), emptyList()))
+        .put(outil("appeler", "Prépare un appel téléphonique vers un contact ou un numéro. Donne contact OU numero, pas les deux. Pour un numéro, recopie les mots dits tels quels, sans calculer ni convertir. N'appelle pas ouvrir_appli en plus.",
+            JSONObject().put("contact", p("string", "Nom du contact, vide si un numéro est donné")).put("numero", p("string", "Mots du numéro tels que dits, vide si un contact est donné")),
+            emptyList()))
+        .put(outil("confirmer_appel", "Lance l'appel en attente. Seulement si la personne vient de confirmer un appel (oui, ok, vas-y).", JSONObject(), emptyList()))
+        .put(outil("annuler_appel", "Annule l'appel en attente.", JSONObject(), emptyList()))
+        .put(outil("montrer_photos", "Affiche les photos de la galerie du téléphone dans Astra pour que la personne en choisisse une. dossier et jours sont facultatifs.",
+            JSONObject().put("dossier", p("string", "Nom du dossier de la galerie : Camera, Screenshots, WhatsApp Images, Download... Vide pour toutes")).put("jours", p("integer", "Ne garder que les photos des N derniers jours, 0 pour toutes")),
+            emptyList()))
+        .put(outil("fermer_photos", "Ferme l'affichage des photos.", JSONObject(), emptyList()))
+        .put(outil("partager_photo", "Envoie la photo choisie à un contact dans WhatsApp ou Messenger, toute seule : Astra choisit le contact et appuie sur Envoyer. Sans appli, ouvre seulement le menu de partage.",
+            JSONObject().put("appli", p("string", "WhatsApp, Messenger, ChatGPT... ou vide pour le menu de partage")).put("contact", p("string", "Nom exact du contact à qui envoyer la photo. Toujours rempli quand la personne donne un nom.")).put("consigne", p("string", "Pour ChatGPT : ce qu'il doit faire de la photo (améliorer, décrire...), sinon vide")).put("discussion_actuelle", p("boolean", "true quand la personne dit dans cette discussion, ici ou à cette personne, alors qu'elle est dans une conversation WhatsApp ou Messenger. appli et contact restent vides")),
+            emptyList()))
+        .put(outil("etat_claude", "Va voir dans l'appli Claude si sa tâche est finie. Seulement si la personne demande où en est Claude.", JSONObject(), emptyList()))
+        .put(outil("capture_ecran", "Fait une capture d'écran (screenshot) de ce qui est affiché sur le téléphone. Pas pour une vidéo de l'écran.", JSONObject(), emptyList()))
+        .put(outil("prendre_photo", "Ouvre l'appareil photo du téléphone et prend une photo. Jamais pour les photos de la galerie.",
+            JSONObject().put("camera", p("string", "avant pour de face ou selfie, arriere pour de derrière, vide si non précisé")),
+            emptyList()))
+        .put(outil("prendre_video", "Ouvre l'appareil photo du téléphone, filme une vidéo puis l'arrête après la durée. Pour capture vidéo, filmer, enregistrer une vidéo avec la caméra.",
+            JSONObject().put("camera", p("string", "avant pour de face ou selfie, arriere pour de derrière, vide si non précisé"))
+                .put("secondes", p("integer", "Durée en secondes, 30 si non précisée")),
+            emptyList()))
+        .put(outil("lire_messages", "Donne et lit à voix haute les derniers messages reçus (SMS, WhatsApp, Messenger), d'un contact précis ou les plus récents si aucun nom n'est dit. Jamais pour écrire ou envoyer un message.",
+            JSONObject().put("contact", p("string", "Nom du contact, vide pour tous les contacts")).put("nombre", p("integer", "Combien de messages, 2 si non précisé")).put("appli", p("string", "sms, whatsapp ou messenger, vide pour toutes")),
+            emptyList()))
+        .put(outil("retenir", "Retient une information pour plus tard : un surnom de contact (surnom + contact) ou une préférence courte (fait). Seulement si la personne demande de retenir ou de se souvenir.",
+            JSONObject().put("surnom", p("string", "Mot dit pour désigner un contact : maman, mon chef... vide si ce n'est pas un surnom")).put("contact", p("string", "Nom exact du contact correspondant au surnom")).put("fait", p("string", "Autre information courte à retenir, vide si c'est un surnom")),
+            emptyList()))
+        .put(outil("oublier", "Oublie un surnom ou une information retenue. Pour tout oublier, sujet vaut tout, seulement après confirmation.",
+            JSONObject().put("sujet", p("string", "Le surnom ou un mot de l'information à oublier, ou tout")), listOf("sujet")))
+        .put(outil("effacer_dernier_message", "Efface pour tout le monde le dernier message qu'Astra vient d'envoyer par WhatsApp ou Messenger (pas un SMS). Seulement si la personne dit efface, supprime ou annule le message qu'elle vient d'envoyer.", JSONObject(), emptyList()))
+        .put(outil("eteindre_astra", "Éteint complètement Astra. Seulement si la personne demande clairement qu'Astra s'éteigne ou s'arrête de fonctionner. Jamais pour une simple demande de se taire.", JSONObject(), emptyList()))
+        .put(outil("mettre_en_pause", "Met Astra en pause : elle n'écoute plus jusqu'à ce que la personne dise Astra. Pour pause, veille, ne plus écouter un moment.", JSONObject(), emptyList()))
+        .put(outil("luminosite", "Règle la luminosité de l'écran : regler (avec pourcent), plus, moins, ou auto pour la luminosité automatique.",
+            JSONObject().put("action", p("string", "regler, plus, moins ou auto")).put("pourcent", p("integer", "De 1 à 100, seulement pour regler")),
+            listOf("action")))
+        .put(outil("volume_reglage", "Monte, baisse, coupe ou remet le volume, ou le règle à un niveau. Musique par défaut, ou sonnerie, alarme, appel.",
+            JSONObject().put("action", p("string", "monter, baisser, couper, remettre ou niveau")).put("flux", p("string", "musique, sonnerie, alarme ou appel, musique si non précisé")).put("pourcent", p("integer", "De 0 à 100, seulement pour niveau")),
+            listOf("action")))
+        .put(outil("wifi_bluetooth", "Active ou coupe le Wi-Fi ou le Bluetooth (ouvre le panneau de réglages).",
+            JSONObject().put("quoi", p("string", "wifi ou bluetooth")).put("allumer", p("boolean", "true pour activer, false pour couper")),
+            listOf("quoi", "allumer")))
+        .put(outil("scanner_camera", "Prend une photo avec la caméra (ou utilise l'écran ou la dernière photo de la galerie) puis lit le texte, le traduit ou décrit ce qu'on voit, et le dit à voix haute.",
+            JSONObject().put("action", p("string", "lire, traduire ou decrire")).put("langue", p("string", "Langue de traduction, seulement pour traduire")).put("source", p("string", "camera par défaut, ecran pour ce qui est affiché, galerie pour la dernière photo")).put("camera", p("string", "arriere par défaut, avant pour de face")),
+            listOf("action")))
+        .put(outil("traduction_live", "Active ou arrête le mode interprète : chaque phrase suivante est traduite à voix haute entre le français et la langue donnée.",
+            JSONObject().put("langue", p("string", "Langue cible : anglais, espagnol, arabe...")).put("arreter", p("boolean", "true pour arrêter la traduction")),
+            emptyList()))
+        .put(outil("musique_retirer", "Retire un titre de la liste d'attente de la musique. numero (position dans la liste) ou titre ; sans précision, retire le titre en cours.",
+            JSONObject().put("numero", p("integer", "Position du titre dans la liste, 0 si non donnée")).put("titre", p("string", "Titre à retirer, vide si numéro donné")),
+            emptyList()))
+        .put(outil("musique_doublons", "Retire de la liste d'attente de la musique les titres en double (même titre et même artiste) et garde un seul exemplaire de chacun.",
+            JSONObject().put("confirmer", p("boolean", "Toujours true")),
+            emptyList()))
+        .put(outil("musique_choisir", "Choisit un morceau dans la fenêtre de choix quand plusieurs morceaux correspondent à la demande (le premier, le deuxième, numéro 3...).",
+            JSONObject().put("numero", p("integer", "Numéro du morceau dans la fenêtre de choix")), listOf("numero")))
+        .put(outil("transparence_fenetres", "Règle la transparence des fenêtres flottantes d'Astra.",
+            JSONObject().put("pourcent", p("integer", "Opacité de 20 (très transparent) à 100 (opaque)")), listOf("pourcent")))
+        .put(outil("fenetres_taille", "Réduit ou agrandit en même temps toutes les fenêtres flottantes ouvertes d'Astra (musique, photos, choix de morceau). Pour « rétrécis les fenêtres », « réduis les fenêtres », « agrandis les fenêtres », « zoome les fenêtres ».",
+            JSONObject().put("action", p("string", "reduire ou agrandir")).put("pourcent", p("integer", "De combien en pourcentage, 20 si non précisé")), listOf("action")))
+
+    private fun ressembleEchec(s: String): Boolean {
+        val t = s.lowercase(Locale.FRENCH)
+        return listOf(
+            "pas pu", "introuvable", "impossible", "échec", "echec", "erreur", "n'arrive pas",
+            "ne sais pas faire", "pas trouvé", "pas compris le nom", "pas activée"
+        ).any { t.contains(it) }
+    }
+
+    // Une seule question a Groq, sans outils : explique l'echec et propose une solution.
+    private fun suiteEchec(ctx: Context, cle: String, demande: String, echecs: String): String {
+        try {
+            val msgs = JSONArray()
+            msgs.put(JSONObject().put("role", "system").put("content",
+                "Tu es Astra, assistant vocal en français sur un téléphone Android. Une action demandée par la personne a échoué. " +
+                "Dis en une ou deux phrases courtes, sans markdown ni emoji, ce qui n'a pas marché, sans inventer de cause, " +
+                "puis propose UNE solution simple (autre orthographe du nom, réessayer, faire autrement). Termine par une question courte."))
+            msgs.put(JSONObject().put("role", "user").put("content", "Demande : " + demande + ". Résultat de l'échec : " + echecs))
+            val corps = JSONObject().put("messages", msgs).put("temperature", 0.3).put("reasoning_effort", "low")
+            val res = Cerveau.appeler(ctx, corps, 6000, 12000, true)
+            val code = res.code
+            val rep = res.rep
+            if (code != 200) return echecs
+            val m = JSONObject(rep).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+            val t = if (m.isNull("content")) "" else m.getString("content").trim()
+            return if (t.isBlank()) echecs else t
+        } catch (e: Exception) {
+            return echecs
+        }
+    }
+
+    // Apres un envoi reussi : compte l'appli utilisee pour ce contact et retient le message pour pouvoir l'effacer.
+    private fun suiviEnvoi(ctx: Context, appli: String, a: JSONObject, resultat: String): String {
+        try {
+            val t = resultat.lowercase(Locale.FRENCH)
+            if (t.contains("envoyé") && !t.contains(" pas ") && a.optString("message").isNotBlank()) {
+                Memoire.compter(ctx, a.optString("contact"), appli)
+                Effacer.noter(appli, a.optString("contact"), a.optString("message"))
+            }
+        } catch (e: Exception) { }
+        return resultat
+    }
+
+    private fun duree(s: Int): String =
+        if (s < 60) "$s secondes"
+        else if (s % 60 == 0) "${s / 60} minutes"
+        else "${s / 60} minutes ${s % 60} secondes"
+
+    fun faire(ctx: Context, nom: String, a: JSONObject): String {
+        if (Banc.actif) { Banc.noter(nom); return "[banc] " + nom }
+        Moi.noter(nom, a)
+        PhrasesRatees.suite(ctx, nom)
+        when (nom) {
+            "musique_retirer" -> return Musique.retirerJson(ctx, a)
+            "musique_doublons" -> return Musique.retirerDoublons()
+            "musique_choisir" -> return Musique.choisirNumero(ctx, a.optInt("numero", 0))
+            "transparence_fenetres" -> return Transparence.regler(ctx, a.optInt("pourcent", 70) / 100f)
+            "fenetres_taille" -> return Fenetres.taille(ctx, a.optString("action", "reduire"), a.optInt("pourcent", 20))
+            "luminosite" -> return Systeme.luminosite(ctx, a.optString("action", "regler"), a.optInt("pourcent", 50))
+            "volume_reglage" -> return Systeme.volume(ctx, a.optString("action", "niveau"), a.optString("flux", "musique"), a.optInt("pourcent", 50))
+            "wifi_bluetooth" -> return Systeme.reseau(ctx, a.optString("quoi", "wifi"), a.optBoolean("allumer", true))
+            "scanner_camera" -> return Vision.scanner(ctx, a.optString("action", "lire"), a.optString("langue", "français"), a.optString("source", "camera"), a.optString("camera", "arriere"))
+            "traduction_live" -> return Interprete.regler(a.optString("langue", "anglais"), a.optBoolean("arreter", false))
+            "retenir" -> return Memoire.retenir(ctx, a.optString("surnom"), a.optString("contact"), a.optString("fait"))
+            "oublier" -> return Memoire.oublier(ctx, a.optString("sujet"))
+            "effacer_dernier_message" -> return Effacer.effacer(ctx)
+            "eteindre_astra" -> { AstraService.ordreAgent = "eteindre"; return "D'accord, je m'éteins." }
+            "mettre_en_pause" -> { AstraService.ordreAgent = "pause"; return "D'accord, je me mets en pause." }
+            "prendre_photo" -> return AppareilPhoto.prendre(ctx, false, a.optString("camera"), 0)
+            "prendre_video" -> return AppareilPhoto.prendre(ctx, true, a.optString("camera"), a.optInt("secondes", 30))
+            "capture_ecran" -> return AstraAccess.instance?.capture() ?: "L'accessibilité d'Astra n'est pas activée."
+            "musique_jouer" -> return Musique.ajouterJson(ctx, a)
+            "musique_controle" -> return Musique.controleJson(ctx, a)
+            "musique_bibliotheque" -> return Musique.bibliotheque(ctx, a.optString("filtre"))
+            "ouvrir_appli" -> return AppLauncher.ouvrir(ctx, a.optString("nom"))
+            "lampe_clignote" -> {
+                val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                val id = cm.cameraIdList.firstOrNull {
+                    cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                } ?: return "Pas de lampe sur ce téléphone."
+                val n = a.optInt("fois", 3).coerceIn(1, 15)
+                for (i in 1..n) {
+                    cm.setTorchMode(id, true)
+                    Thread.sleep(250)
+                    cm.setTorchMode(id, false)
+                    Thread.sleep(250)
+                }
+                return "Lampe clignotée " + n + " fois."
+            }
+            "lampe" -> {
+                val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                val id = cm.cameraIdList.firstOrNull {
+                    cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                } ?: return "Pas de lampe sur ce téléphone."
+                val on = a.optBoolean("allumer", true)
+                cm.setTorchMode(id, on)
+                return if (on) "Lampe allumée." else "Lampe éteinte."
+            }
+            "minuteur" -> {
+                val s = a.optInt("secondes", 0)
+                if (s <= 0) return "Quelle durée ?"
+                val i = Intent(AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(AlarmClock.EXTRA_LENGTH, s)
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+                return "Minuteur de " + duree(s) + " lancé."
+            }
+            "alarme" -> {
+                val h = a.optInt("heure", -1)
+                val m = a.optInt("minute", 0)
+                if (h !in 0..23 || m !in 0..59) return "À quelle heure ?"
+                val i = Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, h)
+                    .putExtra(AlarmClock.EXTRA_MINUTES, m)
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+                return "Alarme réglée à $h heures $m."
+            }
+            "heure_date" -> {
+                val f = SimpleDateFormat("EEEE d MMMM yyyy, HH 'heures' mm", Locale.FRENCH)
+                return "Nous sommes le " + f.format(Date()) + "."
+            }
+            "batterie" -> {
+                val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                val n = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                return "Batterie à $n pour cent."
+            }
+            "volume" -> {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val mx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                val n = a.optInt("pourcent", 50).coerceIn(0, 100)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, (mx * n / 100).coerceIn(0, mx), 0)
+                return "Volume à $n pour cent."
+            }
+            "envoyer_message" -> return suiviEnvoi(ctx, "Messenger", a, Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message")))
+            "envoyer_sms" -> return suiviEnvoi(ctx, "SMS", a, Messagerie.demarrer(ctx, a.optString("contact"), a.optString("message"), true))
+            "demander_chatgpt" -> return ChatGpt.demarrer(ctx, a.optString("requete"))
+            "demander_claude" -> return ClaudeAppli.demarrer(ctx, a.optString("requete"))
+            "etat_claude" -> return ClaudeAppli.etat(ctx)
+            "partager_photo" -> return if (a.optBoolean("discussion_actuelle", false)) Photos.dansDiscussion(ctx) else Photos.partager(ctx, a.optString("appli"), a.optString("contact"), a.optString("consigne"))
+            "montrer_photos" -> return Photos.montrer(ctx, a.optString("dossier"), a.optInt("jours", 0))
+            "fermer_photos" -> { Photos.vider(); return "C'est fermé." }
+            "appeler" -> return Appel.demarrer(ctx, a.optString("contact"), a.optString("numero"))
+            "confirmer_appel" -> return Appel.confirmer(ctx)
+            "annuler_appel" -> return Appel.annuler()
+            "envoyer_whatsapp" -> return suiviEnvoi(ctx, "WhatsApp", a, WhatsApp.envoyer(ctx, a.optString("contact"), a.optString("message")))
+            "vues_statut_whatsapp" -> return WhatsApp.statut(ctx)
+            "lire_messages" -> return LireMessages.lire(ctx, a.optString("contact"), a.optInt("nombre", 2), a.optString("appli"))
+            "recherche_web" -> {
+                val q = a.optString("requete")
+                if (q.isBlank()) return "Que dois-je chercher ?"
+                val i = Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=" + URLEncoder.encode(q, "UTF-8")))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+                return "Je cherche " + q + "."
+            }
+        }
+        return "Je ne sais pas faire ça."
+    }
+
+    const val PAS_LOCAL = "@@pas_local@@"
+    // Alternatives Vosk de la derniere phrase (posees par Local.analyser), pour aider l'IA en ligne.
+    @Volatile var alt: List<String> = emptyList()
+    @Volatile var altT = 0L
+
+    fun executer(ctx: Context, cle: String, texte0: String, localSeul0: Boolean = false): String {
+        Entrainement.activite() // ASTRA-ENTRAINEMENT
+        Entrainement.commande(ctx, texte0)?.let { return it }
+        try { Corpus.noter(ctx, texte0) } catch (e: Exception) { }
+        Banc.commande(ctx, texte0)?.let { return it }
+        Enrichir.commande(ctx, texte0)?.let { return it }
+        if (!Banc.actif) Mode.commande(ctx, texte0)?.let { return it }
+        val localSeul = localSeul0 || Mode.eco(ctx)
+        if (!localSeul) Interprete.traiter(cle, texte0)?.let { return it }
+        // Raccourcis vocaux (« quand je dis X c'est Y ») : appris ici, appliques avant toutes les regles.
+        val corr0 = Texte.corriger(texte0)
+        val repAlias = if (Banc.actif) null else try { Alias.apprendre(ctx, corr0) } catch (e: Exception) { null }
+        if (repAlias != null) {
+            Journal.ajouter("[alias] " + repAlias)
+            return repAlias
+        }
+        val texte = Accent.substituer(ctx, Texte.propre(ctx, corr0))
+        Accent.attente(ctx, texte)?.let { Journal.ajouter("[accent] " + it); return it }
+        val dmRoot = ctx.resources.displayMetrics
+        val repRoot = if (Banc.actif) null else try { RootControl.traiter(ctx, texte, dmRoot.widthPixels, dmRoot.heightPixels) } catch (e: Exception) { null }
+        if (repRoot != null) {
+            Journal.ajouter("[root] " + repRoot)
+            return repRoot
+        }
+        // Code d'ecran dit a voix haute : on ne l'envoie jamais a l'IA.
+        if (Regex("(mot de passe|code|pin)", RegexOption.IGNORE_CASE).containsMatchIn(texte) &&
+            Regex("(écran|ecran|téléphone|telephone|déverrouill|deverrouill)", RegexOption.IGNORE_CASE).containsMatchIn(texte) &&
+            Regex("(c'est|c est|retiens|retenir|enregistre|mémorise|memorise|souviens|note)", RegexOption.IGNORE_CASE).containsMatchIn(texte)) {
+            return "Pour ta sécurité, je ne retiens pas ton code à la voix. Tape-le dans les paramètres, au champ code PIN de l'écran."
+        }
+        // Reglages par root (Wi-Fi, Bluetooth, mode avion, donnees, localisation) : pas besoin de l'IA.
+        val repReglages = if (Banc.actif) null else try { Reglages.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repReglages != null) {
+            Journal.ajouter("[reglages] " + repReglages)
+            return repReglages
+        }
+        // Regles hors ligne (heure, batterie, lampe, volume, minuteur...) : pas besoin de l'IA.
+        val repRegle = if (Banc.actif) null else try { Regles.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repRegle != null) {
+            Journal.ajouter("[regle] " + repRegle)
+            return repRegle
+        }
+        // Appel, photo, notes, calcul : regles directes hors ligne (pas besoin de l'IA).
+        val repDirect = if (Banc.actif) null else try { Direct.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repDirect != null) {
+            Journal.ajouter("[direct] " + repDirect)
+            return repDirect
+        }
+        val repLlm = if (Banc.actif) null else try { LlmLocal.commande(ctx, texte) } catch (e: Exception) { null }
+        if (repLlm != null) {
+            Journal.ajouter("[modèle local] " + repLlm)
+            return repLlm
+        }
+        // Regles apprises (phrases deja comprises par l'IA une premiere fois) : execution locale.
+        val repAppris = try { Appris.chercher(ctx, texte) } catch (e: Exception) { null }
+        if (repAppris != null) {
+            Journal.ajouter("[appris] " + repAppris)
+            hist.add(Pair("user", texte))
+            hist.add(Pair("assistant", repAppris))
+            while (hist.size > 12) hist.removeAt(0)
+            return repAppris
+        }
+        // Accent : mots mal prononces (comparaison mot a mot et par sons aux phrases apprises).
+        val repAccent = try { Accent.chercher(ctx, texte) } catch (e: Exception) { null }
+        if (repAccent != null) {
+            Journal.ajouter("[accent] " + repAccent)
+            hist.add(Pair("user", texte))
+            hist.add(Pair("assistant", repAccent))
+            while (hist.size > 12) hist.removeAt(0)
+            return repAccent
+        }
+        // Cerveau local (Moi) : ordres simples compris sans IA, avant l'appel réseau.
+        val repMoi = try { Moi.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repMoi != null) {
+            Journal.ajouter("[moi] " + repMoi)
+            return repMoi
+        }
+        // Ordres « ecris ... sur ... a ... » : pas besoin de l'IA (l'envoi est relu et confirme par « oui »).
+        val repMsg = try { Messages.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repMsg != null) {
+            Journal.ajouter("[message] " + repMsg)
+            return repMsg
+        }
+        // Ordre simple « ouvre <appli> » : pas besoin de l'IA (marche meme si les modeles gratuits sont a leur limite).
+        val simple = OuvrirAppli.extraire(texte)
+        if (simple != null) {
+            val nomAppli = simple
+            if (!Regex("^(message|messages|discussion|conversation|photo|photos|musique)").containsMatchIn(nomAppli.lowercase())) {
+                if (Banc.actif) { Banc.noter("ouvrir_appli"); return "[banc] ouvrir_appli" }
+                val rep0 = try { AppLauncher.ouvrir(ctx, nomAppli) } catch (e: Exception) { "" }
+                if (rep0.startsWith("J'ouvre")) {
+                    Journal.ajouter("[ouvrir_appli] " + rep0)
+                    return rep0
+                }
+            }
+        }
+        val repCls = try { Neurones.essayer(ctx, texte) ?: Classifieur.essayer(ctx, texte) } catch (e: Exception) { null }
+        if (repCls != null) return repCls
+        if (localSeul) { if (Banc.actif) return PAS_LOCAL; val rl = Hors.repondre(ctx, texte); if (rl != null) return rl; if (Mode.eco(ctx)) PhrasesRatees.noter(ctx, texte, "eco"); return PAS_LOCAL }
+        PhrasesRatees.noter(ctx, texte, "ia")
+        LireMessages.lu = false
+        val msgs = JSONArray()
+        msgs.put(JSONObject().put("role", "system").put("content", systeme(ctx)))
+        for ((r, t) in hist) msgs.put(JSONObject().put("role", r).put("content", t))
+        val altIA = if (System.currentTimeMillis() - altT < 30000L && alt.isNotEmpty())
+            " (La reconnaissance vocale locale a aussi entendu : " + alt.joinToString(" / ") + ". Si la phrase ci-dessus n'a pas de sens, choisis la version la plus plausible.)" else ""
+        msgs.put(JSONObject().put("role", "user").put("content", texte + altIA + (try { Classifieur.proches(ctx, texte) } catch (e: Exception) { "" }) + Accent.indice()))
+        val corps = JSONObject().put("model", MODELE).put("messages", msgs)
+            .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.1).put("reasoning_effort", "low")
+
+        val res = Cerveau.appeler(ctx, corps, 6000, 12000)
+        val code = res.code
+        val rep = res.rep
+        if (code == -1) {
+            Journal.ajouter("Cerveau : aucun serveur joignable")
+            return Hors.repondre(ctx, texte) ?: LlmLocal.repondre(ctx, texte) ?: Suggestions.proposer(ctx, texte)
+        }
+        if (code == 401 || code == 403) return "Mes clés sont refusées, vérifie-les dans les paramètres."
+        if (code == 429) {
+            Journal.ajouter("Cerveau : tous les modèles gratuits sont à leur limite")
+            return Hors.repondre(ctx, texte) ?: LlmLocal.repondre(ctx, texte) ?: Suggestions.proposer(ctx, texte)
+        }
+        if (code >= 500) return Hors.repondre(ctx, texte) ?: LlmLocal.repondre(ctx, texte) ?: Suggestions.proposer(ctx, texte)
+        if (code != 200) {
+            Journal.ajouter("Cerveau : erreur " + code + " " + rep.take(120))
+            return "Je n'ai pas compris, peux-tu répéter ?"
+        }
+
+        val resume = ArrayList<String>()
+        val echecs = ArrayList<String>()
+        val bons = ArrayList<String>()
+        val reponse: String
+        try {
+            val m = JSONObject(rep).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+            val calls = m.optJSONArray("tool_calls")
+            if (calls != null && calls.length() > 0) {
+                val sorties = ArrayList<String>()
+                val n = minOf(calls.length(), MAX)
+                val noms = ArrayList<Pair<String, String>>()
+                for (j in 0 until n) {
+                    val f0 = calls.getJSONObject(j).getJSONObject("function")
+                    val d0 = try {
+                        val a0 = JSONObject(f0.optString("arguments", "{}").ifBlank { "{}" })
+                        a0.optString("nom", a0.optString("requete", ""))
+                    } catch (e: Exception) { "" }
+                    noms.add(Pair(f0.optString("name"), d0))
+                }
+                Etat.nouvelles(noms)
+                for (k in 0 until n) {
+                    val f = calls.getJSONObject(k).getJSONObject("function")
+                    val nom = f.optString("name")
+                    val args = try { JSONObject(f.optString("arguments", "{}").ifBlank { "{}" }) }
+                               catch (e: Exception) { JSONObject() }
+                    Etat.debut(k)
+                    val s = try { faire(ctx, nom, args) } catch (e: Exception) { "Je n'ai pas pu faire " + nom + "." }
+                    Journal.ajouter("[" + nom + "] " + s)
+                    sorties.add(s)
+                    if (nom != "demander_chatgpt" && nom != "demander_claude" && nom != "lire_messages" && s.length <= 140 && ressembleEchec(s)) echecs.add(nom + " : " + s) else bons.add(s)
+                    resume.add(nom + args.toString().take(150))
+                    Etat.finir(k, s)
+                    if (calls.length() == 1 && !ressembleEchec(s)) Appris.apprendre(texte, nom, args, s)
+                    if (calls.length() == 1 && !ressembleEchec(s)) { try { Accent.apres(ctx, texte, nom, args) } catch (e: Exception) { } }
+                    if (k < n - 1) Thread.sleep(700)
+                }
+                if (calls.length() > MAX) sorties.add("Je n'ai fait que les " + MAX + " premières.")
+                reponse = sorties.joinToString(" ")
+            } else {
+                reponse = if (m.isNull("content")) "" else m.getString("content").trim()
+            }
+        } catch (e: Exception) {
+            Journal.ajouter("Groq : réponse illisible")
+            return "Je n'ai pas compris, peux-tu répéter ?"
+        }
+
+        if (echecs.isNotEmpty()) PhrasesRatees.noter(ctx, texte, "echec : " + echecs.joinToString(" | ").take(120))
+        val corrige = if (echecs.isNotEmpty()) (bons.joinToString(" ") + " " + suiteEchec(ctx, cle, texte, echecs.joinToString(" | "))).trim() else reponse
+        val final = if (corrige.isBlank()) "Je n'ai pas compris." else corrige
+        hist.add(Pair("user", texte))
+        hist.add(Pair("assistant", (if (LireMessages.lu) "Messages lus à voix haute." else final) + (if (resume.isEmpty()) "" else " [actions : " + resume.joinToString(" ; ") + "]")))
+        LireMessages.lu = false
+        while (hist.size > 12) hist.removeAt(0)
+        return final
+    }
+}
+
+=== app/src/main/java/com/xillyam/astra/TachesView.kt ===
+package com.xillyam.astra
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.view.View
+
+class TachesView(c: Context) : View(c) {
+    private val d = resources.displayMetrics.density
+    private val cyan = Color.parseColor("#65EFFF")
+    private val or = Color.parseColor("#FFC978")
+    private val gris = Color.parseColor("#3C7A86")
+    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE; textSize = 11f * d; color = Color.parseColor("#C9F8FF")
+    }
+    private val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    private val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d }
+    private val fond = Paint().apply { color = Color.argb(178, 5, 17, 27) }
+    private val barre = Paint()
+    private val noms = mapOf(
+        "ouvrir_appli" to "APPLI", "lampe" to "LAMPE", "minuteur" to "MINUTEUR",
+        "alarme" to "ALARME", "heure_date" to "HEURE", "batterie" to "BATTERIE",
+        "volume" to "VOLUME", "recherche_web" to "RECHERCHE", "envoyer_message" to "MESSAGE"
+    )
+
+    private fun coins(cv: Canvas, x: Float, y: Float, w: Float, h: Float, col: Int, k: Float) {
+        lp.color = col
+        cv.drawLines(floatArrayOf(
+            x, y, x + k, y,  x, y, x, y + k,
+            x + w, y, x + w - k, y,  x + w, y, x + w, y + k,
+            x, y + h, x + k, y + h,  x, y + h, x, y + h - k,
+            x + w, y + h, x + w - k, y + h,  x + w, y + h, x + w, y + h - k
+        ), lp)
+    }
+
+    override fun onDraw(cv: Canvas) {
+        val l = Etat.taches.take(3)
+        val n = l.size
+        if (n == 0) return
+        val t = System.nanoTime() / 1e9f
+        val gap = 8f * d
+        val w = (width - gap * (n - 1)) / n
+        val h = height.toFloat()
+        for (i in 0 until n) {
+            val x = i * (w + gap)
+            val tc = l[i]
+            val enCours = !tc.fini && i == Etat.courant
+            val col = if (tc.fini) cyan else if (enCours) or else gris
+            cv.drawRect(x, 0f, x + w, h, fond)
+            coins(cv, x, 0f, w, h, col, 12f * d)
+            hp.color = col
+            hp.textSize = 9f * d
+            cv.drawText("TÂCHE " + (i + 1), x + 8f * d, 18f * d, hp)
+            hp.textSize = 12f * d
+            cv.drawText(noms[tc.nom] ?: tc.nom.uppercase(), x + 8f * d, 36f * d, hp)
+
+            var txt = if (tc.fini) tc.res else if (tc.detail.isNotEmpty()) tc.detail else "..."
+            if (txt.length > 90) txt = txt.take(90) + "..."
+            val iw = (w - 16f * d).toInt().coerceAtLeast(20)
+            val sl = StaticLayout.Builder.obtain(txt, 0, txt.length, tp, iw).build()
+            cv.save()
+            cv.clipRect(x + 4f * d, 42f * d, x + w - 4f * d, h - 26f * d)
+            cv.translate(x + 8f * d, 44f * d)
+            sl.draw(cv)
+            cv.restore()
+
+            hp.textSize = 9f * d
+            val st = if (tc.fini) "TERMINÉ" else if (enCours) "EN COURS" else "EN ATTENTE"
+            cv.drawText(st, x + 8f * d, h - 14f * d, hp)
+            val bx = x + 8f * d
+            val bw = w - 16f * d
+            val by = h - 9f * d
+            barre.color = Color.argb(60, 0, 229, 255)
+            cv.drawRect(bx, by, bx + bw, by + 3f * d, barre)
+            barre.color = col
+            if (tc.fini) {
+                cv.drawRect(bx, by, bx + bw, by + 3f * d, barre)
+            } else if (enCours) {
+                val pos = (t * 0.9f % 1f) * bw
+                cv.drawRect(bx + pos, by, bx + minOf(pos + bw * 0.3f, bw), by + 3f * d, barre)
+            }
+        }
+        postInvalidateOnAnimation()
+    }
+}
+
+=== app/src/main/java/com/xillyam/astra/AstraAccess.kt ===
+package com.xillyam.astra
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import java.text.Normalizer
+
+class AstraAccess : AccessibilityService() {
+    companion object {
+        @Volatile var instance: AstraAccess? = null
+
+        fun norm(s: String): String =
+            Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
+                .replace(Regex("\\p{M}"), "")
+                .replace(Regex("[^a-z0-9 ]"), "")
+                .replace(Regex("\\s+"), " ").trim()
+    }
+
+    override fun onServiceConnected() { instance = this; BullesFlottantes.init(this) }
+    override fun onUnbind(intent: Intent?): Boolean { instance = null; return super.onUnbind(intent) }
+    override fun onDestroy() { instance = null; super.onDestroy() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onInterrupt() {}
+
+    private fun racine(): AccessibilityNodeInfo? = rootInActiveWindow
+
+    private fun parcourir(n: AccessibilityNodeInfo?, f: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        if (n == null) return null
+        if (f(n)) return n
+        for (i in 0 until n.childCount) {
+            val r = parcourir(n.getChild(i), f)
+            if (r != null) return r
+        }
+        return null
+    }
+
+    private fun libelle(n: AccessibilityNodeInfo): String =
+        ((n.text?.toString() ?: "") + " " + (n.contentDescription?.toString() ?: "")).trim()
+
+    private fun saisie(n: AccessibilityNodeInfo): Boolean =
+        n.className?.toString()?.contains("EditText") == true
+
+    private fun cliquer(n: AccessibilityNodeInfo): Boolean {
+        var x: AccessibilityNodeInfo? = n
+        var k = 0
+        while (x != null && k < 8) {
+            if (x.isClickable) return x.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            x = x.parent
+            k++
+        }
+        return false
+    }
+
+    private fun ecrire(n: AccessibilityNodeInfo, t: String): Boolean {
+        n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val b = Bundle()
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t)
+        n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
+        Thread.sleep(350)
+        n.refresh()
+        val debut = norm(t).take(8)
+        if (norm(n.text?.toString() ?: "").startsWith(debut)) return true
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("astra", t))
+            n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            Thread.sleep(400)
+            n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            Thread.sleep(600)
+            n.refresh()
+        } catch (e: Exception) { Journal.erreur("coller texte", e) }
+        return norm(n.text?.toString() ?: "").startsWith(debut)
+    }
+
+    private fun attendre(delaiMs: Long, f: () -> AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        val fin = System.currentTimeMillis() + delaiMs
+        while (System.currentTimeMillis() < fin) {
+            val r = f()
+            if (r != null) return r
+            Thread.sleep(120)
+        }
+        return null
+    }
+
+    // libRecherche : formulations élargies (versions récentes de Messenger et WhatsApp)
+    private fun libRecherche(l: String): Boolean =
+        l.startsWith("rechercher") || l.startsWith("search") || l.startsWith("recherche") ||
+            l.startsWith("trouver") || l.startsWith("find") ||
+            l.contains("rechercher ou") || l.contains("search or") || l.contains("search messenger") ||
+            l.contains("rechercher dans") || l.contains("rechercher des")
+
+    private fun idRecherche(n: AccessibilityNodeInfo): Boolean = try {
+        (n.viewIdResourceName ?: "").lowercase().contains("search")
+    } catch (e: Exception) { false }
+
+    private fun rechercheBtn(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n)) return false
+        val l = norm(libelle(n))
+        return libRecherche(l) || idRecherche(n)
+    }
+
+    // Barre "Demandez a Meta AI" / "Ask Meta AI or search" (le texte change selon la version de Messenger)
+    private fun barreMeta(l: String): Boolean =
+        l.startsWith("demandez a meta ai") || l.startsWith("demander a meta ai") ||
+            l.startsWith("ask meta ai") ||
+            l.startsWith("search or ask") || l.startsWith("rechercher ou demander") || l.startsWith("demandez ou recherchez") ||
+            (l.contains("meta ai") && (l.contains("recherch") || l.contains("search")))
+
+    private fun enMessenger(): Boolean {
+        val pk = racine()?.packageName?.toString() ?: return false
+        return pk == "com.facebook.orca" || pk == "com.facebook.mlite"
+    }
+
+    private fun attendreMessenger(ms: Long): Boolean {
+        val fin = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < fin) {
+            if (enMessenger()) return true
+            Thread.sleep(120)
+        }
+        return false
+    }
+
+    // Bouton Envoyer (surtout pas "Envoyer un j'aime")
+    private fun boutonEnvoyerMessenger(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n) || n.isEditable) return false
+        val l = norm(libelle(n))
+        return l == "envoyer" || l == "send" || l == "envoyer le message" || l == "send message"
+    }
+
+    private fun correspond(label: String, cible: String, mot: String): Boolean {
+        val l = norm(label)
+        if (l.isEmpty()) return false
+        if (l.startsWith("rechercher") || l.startsWith("search")) return false
+        return l.contains(cible) || (mot.length >= 3 && l.contains(mot))
+    }
+
+    private fun collecter(n: AccessibilityNodeInfo?, l: ArrayList<String>) {
+        if (n == null || l.size >= 40) return
+        val t = libelle(n)
+        if (t.isNotEmpty()) l.add(t.take(25) + (if (n.isClickable) "*" else ""))
+        for (i in 0 until n.childCount) collecter(n.getChild(i), l)
+    }
+
+    private fun diag(m: String): String {
+        val l = ArrayList<String>()
+        val rac = racine()
+        collecter(rac, l)
+        val pk = rac?.packageName?.toString() ?: "aucune fenetre"
+        Journal.ajouter("[diag] " + pk + " n=" + l.size + " | " + l.take(25).joinToString(" | "))
+        return m
+    }
+
+    private fun ouvrirMeta(): AccessibilityNodeInfo? {
+        val b = attendre(5000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && !n.isEditable && barreMeta(l)
+            }
+        }
+        if (b == null) {
+            Journal.ajouter("[meta] champ introuvable")
+            return null
+        }
+        val ok = cliquer(b)
+        Thread.sleep(1500)
+        val champ = attendre(6000) { parcourir(racine()) { saisie(it) || it.isEditable } }
+        Journal.ajouter("[meta] clic=" + ok + " champ=" + (champ != null))
+        return champ
+    }
+
+    private fun ouvrirRecherche(): AccessibilityNodeInfo? {
+        val b = attendre(5000) { parcourir(racine()) { rechercheBtn(it) } } ?: return null
+        cliquer(b)
+        return attendre(5000) { parcourir(racine()) { saisie(it) } }
+    }
+
+    private fun nouveauBtn(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n)) return false
+        val l = norm(libelle(n))
+        return l.startsWith("nouveau message") || l.startsWith("new message")
+    }
+
+    private fun ouvrirNouveau(): AccessibilityNodeInfo? {
+        val b = attendre(4000) { parcourir(racine()) { nouveauBtn(it) } } ?: return null
+        cliquer(b)
+        return attendre(5000) { parcourir(racine()) { saisie(it) } }
+    }
+
+    private fun ligneConv(n: AccessibilityNodeInfo, cible: String): Boolean {
+        if (saisie(n) || n.isEditable) return false
+        val l = norm(libelle(n))
+        if (l.isEmpty() || !l.contains(cible)) return false
+        if (barreMeta(l)) return false
+        if (l.contains("story") || l.contains("histoire")) return false
+        return true
+    }
+
+    private fun vue(titre: String) {
+        try {
+            val l = ArrayList<String>()
+            textes(racine(), l)
+            Cartes.poser(titre, l.map { it.take(60) }.distinct().take(15).joinToString("\n"))
+        } catch (e: Exception) { Journal.erreur("cartes", e) }
+    }
+
+    fun envoyer(contact: String, message: String): String {
+        val cible = norm(contact)
+        if (cible.isEmpty()) return "Je n'ai pas compris le nom."
+        val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
+
+        if (!attendreMessenger(10000)) {
+            try {
+                val i = packageManager.getLaunchIntentForPackage("com.facebook.orca")
+                    ?: packageManager.getLaunchIntentForPackage("com.facebook.mlite")
+                if (i != null) {
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(i)
+                }
+            } catch (e: Exception) { }
+            if (!attendreMessenger(10000)) return diag("Messenger ne s'est pas ouvert.")
+        }
+        Thread.sleep(1200)
+
+        val direct = attendre(3000) { parcourir(racine()) { n -> ligneConv(n, cible) } }
+        if (direct != null) vue("MESSENGER")
+        if (direct != null && cliquer(direct)) {
+            Journal.ajouter("[liste] conversation ouverte")
+            Thread.sleep(1500)
+        } else {
+        val champ = attendre(3000) { parcourir(racine()) { saisie(it) } }
+            ?: ouvrirMeta()
+            ?: ouvrirRecherche()
+            ?: return diag("Je ne trouve pas la recherche.")
+        ecrire(champ, contact)
+        Thread.sleep(1200)
+
+        val res = attendre(6000) { parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) } }
+            ?: return diag("Je ne trouve pas " + contact + " dans Messenger.")
+        vue("MESSENGER")
+        cliquer(res)
+        Thread.sleep(1500)
+        }
+
+        val zone = attendre(8000) { parcourir(racine()) { n -> (saisie(n) || n.isEditable) && norm(n.text?.toString() ?: "") != cible } }
+            ?: return diag("Je ne trouve pas la zone de message.")
+        if (!ecrire(zone, message)) return diag("Je n'ai pas pu écrire le message dans Messenger.")
+        Thread.sleep(600)
+
+        val env = attendre(6000) { parcourir(racine()) { n -> boutonEnvoyerMessenger(n) } }
+            ?: return diag("Je ne trouve pas le bouton Envoyer.")
+        if (!cliquer(env)) return diag("Je n'ai pas pu appuyer sur Envoyer.")
+        return "Message envoyé à " + contact + "."
+    }
+
+    private fun appuiLong(n: AccessibilityNodeInfo): Boolean {
+        var x: AccessibilityNodeInfo? = n
+        var k = 0
+        while (x != null && k < 8) {
+            if (x.isLongClickable) return x.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+            x = x.parent
+            k++
+        }
+        return false
+    }
+
+    // Le message le plus bas a l'ecran dont le texte est celui qu'Astra a envoye.
+    private fun bulle(texte: String): AccessibilityNodeInfo? {
+        val cible = norm(texte)
+        if (cible.isEmpty()) return null
+        var meilleur: AccessibilityNodeInfo? = null
+        var haut = -1
+        fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+            if (n == null || prof > 40) return
+            if (!saisie(n) && !n.isEditable) {
+                val t = norm(n.text?.toString() ?: "")
+                if (t.isNotEmpty() && (t == cible || (cible.length > 20 && t.startsWith(cible.take(20))))) {
+                    val r = android.graphics.Rect()
+                    n.getBoundsInScreen(r)
+                    if (r.top > haut) {
+                        haut = r.top
+                        meilleur = n
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+        }
+        visite(racine(), 0)
+        return meilleur
+    }
+
+    private fun principal(wa: Boolean): Boolean =
+        parcourir(racine()) { n ->
+            if (saisie(n) || n.isEditable) false
+            else if (wa) barreRecherche(n)
+            else {
+                val l = norm(libelle(n))
+                rechercheBtn(n) || barreMeta(l)
+            }
+        } != null
+
+    private fun ouvrirConv(wa: Boolean, contact: String): Boolean {
+        val cible = norm(contact)
+        if (cible.isEmpty()) return false
+        val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
+        if (wa) {
+            whatsappPret() ?: return false
+        } else {
+            attendre(8000) { racine() } ?: return false
+        }
+        Thread.sleep(1800)
+        // deja dans la bonne conversation ?
+        val titre = parcourir(racine()) { n ->
+            !saisie(n) && !n.isEditable && norm(libelle(n)).let { it.isNotEmpty() && it.contains(cible) }
+        }
+        if (titre != null && parcourir(racine()) { saisie(it) } != null && !principal(wa)) return true
+        // sinon : retour a l'ecran principal (3 retours maximum)
+        var k = 0
+        while (k < 3 && !principal(wa)) {
+            performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            Thread.sleep(900)
+            k++
+        }
+        if (!principal(wa)) return false
+        if (wa) {
+            val b = attendre(5000) { parcourir(racine()) { barreRecherche(it) } }
+            if (b != null) cliquer(b)
+            val champ = attendre(5000) { parcourir(racine()) { saisie(it) } } ?: return false
+            ecrire(champ, contact)
+            Thread.sleep(2000)
+            val res = attendre(6000) {
+                parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
+            } ?: return false
+            cliquer(res)
+        } else {
+            val direct = attendre(3000) { parcourir(racine()) { n -> ligneConv(n, cible) } }
+            if (!(direct != null && cliquer(direct))) {
+                val champ = attendre(3000) { parcourir(racine()) { saisie(it) } }
+                    ?: ouvrirMeta()
+                    ?: ouvrirRecherche()
+                    ?: return false
+                ecrire(champ, contact)
+                Thread.sleep(2000)
+                val res = attendre(6000) {
+                    parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
+                } ?: return false
+                cliquer(res)
+            }
+        }
+        Thread.sleep(2500)
+        return attendre(6000) { parcourir(racine()) { saisie(it) } } != null
+    }
+
+    private fun retourAstra() {
+        try {
+            val i = packageManager.getLaunchIntentForPackage(packageName)
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+            }
+        } catch (e: Exception) { }
+    }
+
+    private fun effacerEtapes(wa: Boolean, contact: String, texte: String): String {
+        if (!ouvrirConv(wa, contact)) return diag("Je n'arrive pas à rouvrir la conversation avec " + contact + ".")
+        val b = attendre(5000) { bulle(texte) } ?: return diag("Je ne retrouve pas le message à effacer.")
+        if (!appuiLong(b)) return diag("Je n'arrive pas à sélectionner le message.")
+        Thread.sleep(900)
+        val niveau1 = listOf("supprimer", "delete", "retirer", "remove")
+        val m1 = attendre(3500) { parcourir(racine()) { n -> !saisie(n) && niveau1.contains(norm(libelle(n))) } }
+            ?: return diag("Je ne trouve pas le bouton pour supprimer.")
+        cliquer(m1)
+        Thread.sleep(900)
+        // jamais « pour moi » : seulement pour tout le monde
+        val tous = listOf("pour tous", "pour tout le monde", "for everyone", "annuler lenvoi", "unsend")
+        val m2 = attendre(4000) {
+            parcourir(racine()) { n -> !saisie(n) && norm(libelle(n)).let { l -> tous.any { l.contains(it) } } }
+        }
+        if (m2 == null) {
+            performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            return diag("Je ne trouve pas « supprimer pour tous », le message est peut-être trop ancien. Je n'ai rien effacé.")
+        }
+        cliquer(m2)
+        Thread.sleep(900)
+        if (!wa) {
+            val c = parcourir(racine()) { n -> !saisie(n) && niveau1.contains(norm(libelle(n))) }
+            if (c != null) {
+                cliquer(c)
+                Thread.sleep(700)
+            }
+        }
+        Thread.sleep(1200)
+        return if (bulle(texte) == null) "Message effacé pour tout le monde."
+        else diag("Je ne suis pas sûre que le message soit effacé, vérifie.")
+    }
+
+    fun effacerDernier(pkg: String, contact: String, texte: String): String {
+        val wa = pkg.startsWith("com.whatsapp")
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return "Cette appli n'est pas installée."
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
+        return try { effacerEtapes(wa, contact, texte) } finally { retourAstra() }
+    }
+
+    private fun tout(n: AccessibilityNodeInfo?, l: MutableList<String>) {
+        if (n == null || l.size >= 300) return
+        val t = libelle(n)
+        if (t.isNotEmpty()) l.add(t)
+        for (i in 0 until n.childCount) tout(n.getChild(i), l)
+    }
+
+    private fun whatsappPret(): AccessibilityNodeInfo? =
+        attendre(10000) {
+            val r = racine()
+            if (r != null && r.packageName?.toString()?.startsWith("com.whatsapp") == true) r else null
+        }
+
+    private fun barreRecherche(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n) || n.isEditable) return false
+        val l = norm(libelle(n))
+        return libRecherche(l) || idRecherche(n) ||
+            l.contains("meta ai ou") || l.contains("meta ai or")
+    }
+
+    // Le libelle contient le nom complet du contact (evite de choisir un autre contact au meme prenom)
+    private fun correspondComplet(label: String, cible: String): Boolean {
+        val l = norm(label)
+        if (l.isEmpty() || l.startsWith("rechercher") || l.startsWith("search")) return false
+        return l.contains(cible)
+    }
+
+    fun envoyerWhatsApp(contact: String, message: String): String {
+        val cible = norm(contact)
+        if (cible.isEmpty()) return "Je n'ai pas compris le nom."
+        if (message.isBlank()) return "Quel message dois-je envoyer ?"
+        val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
+
+        whatsappPret() ?: return diag("WhatsApp ne s'est pas ouvert.")
+        Thread.sleep(1200)
+
+        val bouton = attendre(5000) { parcourir(racine()) { barreRecherche(it) } }
+        if (bouton != null) cliquer(bouton)
+        val champ = attendre(5000) { parcourir(racine()) { saisie(it) } }
+            ?: return diag("Je ne trouve pas la recherche WhatsApp.")
+        ecrire(champ, contact)
+        Thread.sleep(1200)
+
+        val res = attendre(5000) {
+            parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspondComplet(libelle(n), cible) }
+        } ?: attendre(4000) {
+            parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
+        } ?: return diag("Je ne trouve pas " + contact + " dans WhatsApp.")
+        vue("WHATSAPP")
+        cliquer(res)
+        Thread.sleep(1500)
+
+        val zone = attendre(8000) { parcourir(racine()) { n -> (saisie(n) || n.isEditable) && norm(n.text?.toString() ?: "") != cible } }
+            ?: return diag("Je ne trouve pas la zone de message WhatsApp.")
+        if (!ecrire(zone, message)) return diag("Je n'arrive pas à écrire dans WhatsApp.")
+        Thread.sleep(500)
+
+        val env = attendre(4000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l == "envoyer" || l == "send")
+            }
+        } ?: return diag("Je ne trouve pas le bouton Envoyer de WhatsApp.")
+        if (!cliquer(env)) return diag("Je n'ai pas pu appuyer sur Envoyer dans WhatsApp.")
+        return "Message WhatsApp envoyé à " + contact + "."
+    }
+
+    private fun lireVues(): String? {
+        val l = ArrayList<String>()
+        tout(racine(), l)
+        val r1 = Regex("""(\d+) (vues|vue|views|view)\b""")
+        val r2 = Regex("""(vu par|viewed by|vues|views|vue|view) (\d+)""")
+        for (t in l) {
+            val x = norm(t)
+            r1.find(x)?.let { return it.groupValues[1] }
+            r2.find(x)?.let { return it.groupValues[2] }
+        }
+        return null
+    }
+
+    private fun attendreVues(ms: Long): String? {
+        val fin = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < fin) {
+            val v = lireVues()
+            if (v != null) return v
+            Thread.sleep(500)
+        }
+        return null
+    }
+
+    fun vuesStatut(): String {
+        whatsappPret() ?: return diag("WhatsApp ne s'est pas ouvert.")
+        Thread.sleep(2000)
+
+        val onglet = attendre(6000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l.startsWith("actus") || l.startsWith("updates") || l.startsWith("statut") || l.startsWith("status"))
+            }
+        } ?: return diag("Je ne trouve pas l'onglet des statuts.")
+        cliquer(onglet)
+        Thread.sleep(1500)
+
+        val mon = attendre(5000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l.startsWith("mon statut") || l.startsWith("my status"))
+            }
+        } ?: return diag("Je ne trouve pas Mon statut.")
+        cliquer(mon)
+        Thread.sleep(1200)
+
+        var v = attendreVues(5000)
+        if (v == null) {
+            val b = parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && n.isClickable && (l.contains("vues") || l.contains("views") || l.startsWith("vu par") || l.startsWith("viewed by"))
+            }
+            if (b != null) {
+                cliquer(b)
+                Thread.sleep(1200)
+                v = attendreVues(4000)
+            }
+        }
+        if (v == null) return diag("Je ne vois pas le nombre de vues de ton statut.")
+        Cartes.poser("WHATSAPP", "Statut vu par " + v)
+        return "Ton statut a été vu par " + v + (if (v == "1") " personne." else " personnes.")
+    }
+
+    private fun paquetPret(pkg: String): AccessibilityNodeInfo? =
+        attendre(12000) {
+            val r = racine()
+            if (r != null && r.packageName?.toString() == pkg) r else null
+        }
+
+    private fun boutonEnvoyer(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n)) return false
+        val l = norm(libelle(n))
+        return l == "envoyer" || l == "send" || l == "envoyer un message" || l == "send a message" ||
+            l.startsWith("envoyer le message") || l.startsWith("send message")
+    }
+
+    // Discussion WhatsApp ou Messenger actuellement a l'ecran : (paquet, nom du contact lu dans l'en-tete).
+    fun discussionOuverte(): Pair<String, String>? {
+        val rac = racine() ?: return null
+        val pk = rac.packageName?.toString() ?: return null
+        val wa = pk.startsWith("com.whatsapp")
+        if (!wa && pk != "com.facebook.orca" && pk != "com.facebook.mlite") return null
+        // une zone de saisie = on est bien dans une discussion
+        if (parcourir(rac) { saisie(it) || it.isEditable } == null) return null
+        val limite = (resources.displayMetrics.heightPixels * 0.2f).toInt()
+        var titre: String? = null
+        if (wa) {
+            try {
+                val l = rac.findAccessibilityNodeInfosByViewId(pk + ":id/conversation_contact_name")
+                titre = l?.firstOrNull()?.text?.toString()?.trim()
+            } catch (e: Exception) { }
+        }
+        if (titre.isNullOrBlank()) {
+            var meilleur: String? = null
+            var haut = Int.MAX_VALUE
+            fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+                if (n == null || prof > 40) return
+                if (!saisie(n) && !n.isEditable && n.isVisibleToUser) {
+                    val t = n.text?.toString()?.trim() ?: ""
+                    if (t.length in 2..40) {
+                        val ln = norm(t)
+                        val info = ln.startsWith("en ligne") || ln.startsWith("online") || ln.startsWith("actif") ||
+                            ln.startsWith("active") || ln.startsWith("vu ") || ln.startsWith("derniere") ||
+                            ln.startsWith("last seen") || ln.startsWith("ecrit") || ln.startsWith("typing") ||
+                            ln.startsWith("appuyez") || ln.startsWith("tap ")
+                        val r = android.graphics.Rect()
+                        n.getBoundsInScreen(r)
+                        if (!info && r.top >= 0 && r.bottom <= limite && r.top < haut) {
+                            haut = r.top
+                            meilleur = t
+                        }
+                    }
+                }
+                for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+            }
+            visite(rac, 0)
+            titre = meilleur
+        }
+        val nom = titre?.trim() ?: return null
+        if (nom.isEmpty()) return null
+        return Pair(pk, nom)
+    }
+
+    // Ecran de partage de WhatsApp ou Messenger, deja ouvert avec la photo.
+    fun envoyerPhotoA(contact: String, pkg: String): String {
+        val cible = norm(contact)
+        if (cible.isEmpty()) return "Je n'ai pas compris le nom."
+        val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
+        paquetPret(pkg) ?: return diag("L'écran de partage ne s'est pas ouvert.")
+        Thread.sleep(1200)
+        var champ = attendre(2500) { parcourir(racine()) { saisie(it) } }
+        if (champ == null) {
+            val b = attendre(4000) {
+                parcourir(racine()) { n ->
+                    val l = norm(libelle(n))
+                    !saisie(n) && !n.isEditable && (l.startsWith("rechercher") || l.startsWith("search"))
+                }
+            }
+            if (b != null) cliquer(b)
+            champ = attendre(4000) { parcourir(racine()) { saisie(it) } }
+        }
+        if (champ == null) return diag("Je ne trouve pas la recherche du partage.")
+        ecrire(champ, contact)
+        Thread.sleep(1200)
+        val res = attendre(6000) {
+            parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
+        } ?: return diag("Je ne trouve pas " + contact + " dans le partage.")
+        cliquer(res)
+        Thread.sleep(900)
+        // WhatsApp demande souvent deux appuis : le contact choisi, puis l'apercu de la photo.
+        var envois = 0
+        while (envois < 3) {
+            val env = attendre(if (envois == 0) 6000L else 3500L) { parcourir(racine()) { boutonEnvoyer(it) } }
+            if (env == null) break
+            cliquer(env)
+            envois++
+            Thread.sleep(1100)
+        }
+        if (envois == 0) return diag("Je ne trouve pas le bouton Envoyer.")
+        Journal.ajouter("[photo] " + envois + " appui(s) sur Envoyer")
+        return "Photo envoyée à " + contact + "."
+    }
+
+    // Appareil photo : photo ou video, camera avant ou arriere.
+    private fun versCamera(l: String, cote: String): Boolean {
+        if (!(l.startsWith("passer") || l.startsWith("switch") || l.startsWith("basculer") ||
+              l.startsWith("bascule") || l.startsWith("changer") || l.startsWith("retourner") || l.startsWith("flip") ||
+              l.startsWith("inverser") || l.startsWith("reverse") || l.startsWith("tourner"))) return false
+        return if (cote == "avant") {
+            l.contains("avant") || l.contains("frontal") || l.contains("selfie") || l.contains("front")
+        } else {
+            l.contains("arriere") || l.contains("principal") || l.contains("back") || l.contains("rear")
+        }
+    }
+
+    private fun declencheur(n: AccessibilityNodeInfo, video: Boolean): Boolean {
+        if (saisie(n)) return false
+        val l = norm(libelle(n))
+        if (l.isEmpty()) return false
+        if (l.startsWith("arreter") || l.startsWith("stop")) return false
+        if (!video) {
+            return l.startsWith("prendre une photo") || l.startsWith("prendre photo") || l.startsWith("declencheur") ||
+                l.startsWith("shutter") || l.startsWith("take photo") || l.startsWith("take picture") ||
+                l.startsWith("capture") || l == "prendre"
+        }
+        return (l.startsWith("demarrer") && (l.contains("enregistr") || l.contains("video"))) ||
+            l.startsWith("enregistrer") || l.startsWith("enregistrement") || l.startsWith("record") ||
+            l.startsWith("start rec") || l.startsWith("start video") || l.startsWith("declencheur") ||
+            l.startsWith("shutter")
+    }
+
+    private fun arretVideo(n: AccessibilityNodeInfo): Boolean {
+        if (saisie(n)) return false
+        val l = norm(libelle(n))
+        return l.startsWith("arreter") || l.startsWith("stop") || l.startsWith("terminer") || l.startsWith("end ")
+    }
+
+    private fun modeVideo(l: String): Boolean =
+        l == "video" || l == "videos" || (l.startsWith("video ") && l.length < 14)
+
+    private fun toucher(x: Float, y: Float): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val chemin = android.graphics.Path()
+            chemin.moveTo(x, y)
+            val g = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(chemin, 0L, 80L))
+                .build()
+            dispatchGesture(g, null, null)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // Bouton rond sans nom : le plus proche du centre, dans le bas de l'ecran.
+    private fun declencheurCentre(): AccessibilityNodeInfo? {
+        val dm = resources.displayMetrics
+        val ecranL = dm.widthPixels
+        val ecranH = dm.heightPixels
+        var meilleur: AccessibilityNodeInfo? = null
+        var score = Int.MAX_VALUE
+        fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+            if (n == null || prof > 40) return
+            if (!saisie(n) && n.isClickable && n.isVisibleToUser) {
+                val r = android.graphics.Rect()
+                n.getBoundsInScreen(r)
+                val larg = r.width()
+                val haut = r.height()
+                if (r.centerY() > ecranH * 0.62 && larg >= ecranL / 12 && larg <= ecranL / 2 &&
+                    Math.abs(larg - haut) <= larg / 3) {
+                    val s = Math.abs(r.centerX() - ecranL / 2)
+                    if (s < score) {
+                        score = s
+                        meilleur = n
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+        }
+        visite(racine(), 0)
+        return if (score > ecranL / 6) null else meilleur
+    }
+
+    fun cameraAction(video: Boolean, cote: String, duree: Int): String {
+        val dm = resources.displayMetrics
+        val fenetre = attendre(8000) {
+            val r = racine()
+            val p = r?.packageName?.toString() ?: ""
+            if (r != null && p.isNotEmpty() && p != packageName && p != "com.android.systemui") r else null
+        }
+        Journal.ajouter("[camera] fenetre=" + (fenetre?.packageName ?: "illisible") + " video=" + video + " cote=" + cote)
+        Thread.sleep(2500)
+        if (cote.isNotEmpty()) {
+            val b = parcourir(racine()) { n -> !saisie(n) && versCamera(norm(libelle(n)), cote) }
+            if (b != null) {
+                cliquer(b)
+                Thread.sleep(1500)
+            }
+        }
+        var mode = "libelle"
+        var dec = attendre(3000) { parcourir(racine()) { declencheur(it, video) } }
+        if (dec == null && video) {
+            val onglet = parcourir(racine()) { n -> !saisie(n) && modeVideo(norm(libelle(n))) }
+            if (onglet != null) {
+                cliquer(onglet)
+                Thread.sleep(1500)
+            }
+            dec = attendre(3000) { parcourir(racine()) { declencheur(it, true) } }
+        }
+        if (dec == null) {
+            dec = declencheurCentre()
+            mode = "position"
+        }
+        var px = dm.widthPixels / 2f
+        var py = dm.heightPixels * 0.9f
+        val appui: Boolean
+        if (dec != null) {
+            val r = android.graphics.Rect()
+            dec.getBoundsInScreen(r)
+            px = r.exactCenterX()
+            py = r.exactCenterY()
+            appui = cliquer(dec) || toucher(px, py)
+        } else {
+            mode = "geste"
+            appui = toucher(px, py)
+        }
+        Journal.ajouter("[camera] appui=" + mode + " ok=" + appui)
+        if (!appui) return diag("Je ne trouve pas le bouton de l'appareil photo.")
+        var msg = "Photo prise."
+        if (video) {
+            Thread.sleep(duree * 1000L)
+            val stop = attendre(3000) { parcourir(racine()) { arretVideo(it) } } ?: declencheurCentre()
+            val ok = if (stop != null) (cliquer(stop) || toucher(px, py)) else toucher(px, py)
+            Journal.ajouter("[camera] arret ok=" + ok)
+            if (!ok) return diag("Je ne trouve pas le bouton pour arrêter la vidéo.")
+            msg = "Vidéo enregistrée."
+        }
+        if (mode != "libelle") msg += " Vérifie dans ta galerie."
+        Thread.sleep(1500)
+        try {
+            val retour = packageManager.getLaunchIntentForPackage(packageName)
+            if (retour != null) startActivity(retour.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { }
+        return msg
+    }
+
+    // Capture d'ecran : action systeme, la photo va dans le dossier Screenshots.
+    fun capture(): String {
+        if (android.os.Build.VERSION.SDK_INT < 28) return "Ce téléphone est trop ancien pour la capture d'écran."
+        Thread.sleep(400)
+        val ok = performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        return if (ok) "Capture d'écran faite." else "Je n'ai pas pu faire la capture d'écran."
+    }
+
+    // ChatGPT ouvert avec la photo jointe : on ecrit la consigne et on envoie.
+    fun envoyerPhotoChatGpt(consigne: String): String {
+        paquetPret("com.openai.chatgpt") ?: return diag("ChatGPT ne s'est pas ouvert.")
+        Thread.sleep(3500)
+        val champ = attendre(8000) { parcourir(racine()) { saisie(it) } }
+            ?: return diag("Je ne trouve pas la zone de texte de ChatGPT.")
+        if (!ecrire(champ, consigne)) return diag("Je n'arrive pas à écrire dans ChatGPT.")
+        Thread.sleep(1000)
+        val env = attendre(5000) { parcourir(racine()) { boutonEnvoyer(it) } }
+            ?: return diag("Je ne trouve pas le bouton Envoyer de ChatGPT.")
+        cliquer(env)
+        return "C'est envoyé à ChatGPT avec la photo. Regarde le résultat dans ChatGPT."
+    }
+
+    private fun textes(n: AccessibilityNodeInfo?, l: MutableList<String>) {
+        if (n == null || l.size >= 200) return
+        val t = (n.text?.toString() ?: "").trim()
+        if (t.isNotEmpty() && !saisie(n)) l.add(t)
+        for (i in 0 until n.childCount) textes(n.getChild(i), l)
+    }
+
+    private fun enGeneration(): Boolean =
+        parcourir(racine()) { n ->
+            val l = norm(libelle(n))
+            !saisie(n) && (l.startsWith("stop") || l.startsWith("arreter") || l.startsWith("interrompre"))
+        } != null
+
+    private fun bruitUI(t: String): Boolean {
+        val l = norm(t)
+        return l.length < 12 || l.contains("peut faire des erreurs") ||
+            l.contains("can make mistakes") || l.contains("verifiez les informations")
+    }
+
+    fun interroger(question: String): String {
+        attendre(10000) { racine() } ?: throw IllegalStateException(diag("ChatGPT ne s'est pas ouvert."))
+        Thread.sleep(3000)
+        val champ = attendre(8000) { parcourir(racine()) { saisie(it) } }
+            ?: throw IllegalStateException(diag("Je ne trouve pas la zone de texte de ChatGPT."))
+        if (!ecrire(champ, question)) throw IllegalStateException(diag("Je n'arrive pas à écrire dans ChatGPT."))
+        Thread.sleep(1000)
+        val avant = ArrayList<String>()
+        textes(racine(), avant)
+        val env = attendre(5000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l == "envoyer" || l == "send" || l == "envoyer un message" || l == "send a message" || l.startsWith("envoyer le message") || l.startsWith("send message"))
+            }
+        } ?: throw IllegalStateException(diag("Je ne trouve pas le bouton Envoyer de ChatGPT."))
+        cliquer(env)
+
+        val qn = norm(question)
+        val debut = System.currentTimeMillis()
+        var reponse = ""
+        var stable = 0
+        while (System.currentTimeMillis() - debut < 50000) {
+            Thread.sleep(1000)
+            val l = ArrayList<String>()
+            textes(racine(), l)
+            val txt = l.filter { it !in avant }
+                .filter { val x = norm(it); x.isNotEmpty() && !qn.contains(x) && !x.contains(qn) }
+                .filter { !bruitUI(it) }
+                .joinToString(" ")
+            if (txt.isNotEmpty() && txt == reponse && !enGeneration()) {
+                stable++
+                if (stable >= 2) {
+                    Cartes.poser("CHATGPT", question + "\n\n" + txt)
+                    return txt
+                }
+            } else {
+                stable = 0
+                reponse = txt
+            }
+        }
+        if (reponse.isNotEmpty()) {
+            Cartes.poser("CHATGPT", question + "\n\n" + reponse)
+            return reponse
+        }
+        throw IllegalStateException(diag("ChatGPT n'a pas répondu."))
+    }
+
+    fun lireClaude(question: String): String {
+        val l = ArrayList<String>()
+        textes(racine(), l)
+        val qn = norm(question).take(40)
+        var idx = -1
+        for (i in l.indices) if (qn.isNotEmpty() && norm(l[i]).contains(qn)) idx = i
+        val apres = if (idx >= 0) l.drop(idx + 1) else l
+        return apres.filter { !bruitUI(it) }.joinToString(" ")
+    }
+
+    fun ecrireClaude(question: String) {
+        attendre(10000) { racine() } ?: throw IllegalStateException(diag("Claude ne s'est pas ouvert."))
+        Thread.sleep(3000)
+        val champ = attendre(8000) { parcourir(racine()) { saisie(it) } }
+            ?: throw IllegalStateException(diag("Je ne trouve pas la zone de texte de Claude."))
+        ecrire(champ, question)
+        Thread.sleep(1000)
+        val env = attendre(5000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l == "envoyer" || l == "send" || l == "envoyer un message" || l == "send a message" || l.startsWith("envoyer le message") || l.startsWith("send message"))
+            }
+        } ?: throw IllegalStateException(diag("Je ne trouve pas le bouton Envoyer de Claude."))
+        cliquer(env)
+
+        val debut = System.currentTimeMillis()
+        var vu = false
+        var ancien = ""
+        var stable = 0
+        Thread.sleep(3000)
+        while (System.currentTimeMillis() - debut < 150000) {
+            Thread.sleep(1000)
+            val gen = enGeneration()
+            if (gen) vu = true
+            val l = ArrayList<String>()
+            textes(racine(), l)
+            val h = l.joinToString("|")
+            if (h == ancien && !gen) {
+                stable++
+                if (vu && stable >= 2) return
+                if (!vu && System.currentTimeMillis() - debut > 20000 && stable >= 4) return
+            } else {
+                stable = 0
+                ancien = h
+            }
+        }
+    }
+
+    fun envoyerClaude(question: String) {
+        attendre(10000) { racine() } ?: throw IllegalStateException(diag("Claude ne s'est pas ouvert."))
+        Thread.sleep(3000)
+        val champ = attendre(8000) { parcourir(racine()) { saisie(it) } }
+            ?: throw IllegalStateException(diag("Je ne trouve pas la zone de texte de Claude."))
+        ecrire(champ, question)
+        Thread.sleep(1000)
+        val env = attendre(5000) {
+            parcourir(racine()) { n ->
+                val l = norm(libelle(n))
+                !saisie(n) && (l == "envoyer" || l == "send" || l == "envoyer un message" || l == "send a message" || l.startsWith("envoyer le message") || l.startsWith("send message"))
+            }
+        } ?: throw IllegalStateException(diag("Je ne trouve pas le bouton Envoyer de Claude."))
+        cliquer(env)
+        Thread.sleep(2000)
+    }
+
+    fun claudeTermine(): Boolean? {
+        attendre(8000) {
+            val r = racine()
+            if (r != null && r.packageName?.toString() == "com.anthropic.claude") r else null
+        } ?: return null
+        Thread.sleep(2500)
+        if (!enGeneration()) return true
+        // le bouton stop peut rester affiche : on regarde si le texte bouge encore
+        val a = ArrayList<String>()
+        textes(racine(), a)
+        for (k in 0 until 3) {
+            Thread.sleep(2500)
+            val b = ArrayList<String>()
+            textes(racine(), b)
+            if (b != a) return false
+        }
+        return true
+    }
+
+    // ---------- controle de l'ecran SANS root ----------
+
+    fun verrouiller(): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) else false
+
+    @Suppress("DEPRECATION")
+    fun allumer(): Boolean = try {
+        val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val wl = pm.newWakeLock(
+            android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "astra:reveil")
+        wl.acquire(4000L)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    fun glisserHaut(l: Int, h: Int): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val p = android.graphics.Path()
+            p.moveTo(l / 2f, h * 0.85f)
+            p.lineTo(l / 2f, h * 0.25f)
+            val g = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(p, 0L, 300L))
+                .build()
+            dispatchGesture(g, null, null)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // Reglages du clavier PIN (fractions de l'ecran). A ajuster si les touches sont ratees.
+    private val pinX = floatArrayOf(0.20f, 0.50f, 0.80f)
+    private val pinY = floatArrayOf(0.54f, 0.65f, 0.76f, 0.87f)
+
+    private fun toucherAttendre(x: Float, y: Float): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val chemin = android.graphics.Path()
+            chemin.moveTo(x, y)
+            val g = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(chemin, 0L, 80L))
+                .build()
+            val fini = java.util.concurrent.CountDownLatch(1)
+            val cb = object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) { fini.countDown() }
+                override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) { fini.countDown() }
+            }
+            val ok = dispatchGesture(g, cb, android.os.Handler(android.os.Looper.getMainLooper()))
+            if (ok) fini.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            ok
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // Lit les touches du clavier PIN sur l'ecran de verrouillage (positions reelles, pas devinees).
+    private fun lirePin(
+        n: AccessibilityNodeInfo?, l: Int, h: Int,
+        touches: MutableMap<Int, android.graphics.Rect>,
+        entrer: Array<android.graphics.Rect?>, prof: Int
+    ) {
+        if (n == null || prof > 16) return
+        try {
+            val pk = n.packageName?.toString() ?: ""
+            val r = android.graphics.Rect()
+            n.getBoundsInScreen(r)
+            if ((pk.contains("systemui") || pk.contains("keyguard")) &&
+                r.width() > 0 && r.height() > 0 && r.width() < l / 2 && r.centerY() > h * 0.35f
+            ) {
+                val id = n.viewIdResourceName ?: ""
+                val txt = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").trim()
+                val bas = txt.lowercase()
+                val touche = n.isClickable || n.parent?.isClickable == true ||
+                    id.contains("key") || id.contains("digit") || id.contains("num")
+                if (touche && txt.isNotEmpty() && txt[0].isDigit() && (txt.length == 1 || !txt[1].isLetterOrDigit())) {
+                    val d = txt[0] - '0'
+                    if (!touches.containsKey(d)) touches[d] = r
+                } else if (entrer[0] == null &&
+                    (id.endsWith("key_enter") || bas == "entrer" || bas == "enter" || bas == "valider")
+                ) {
+                    entrer[0] = r
+                }
+            }
+            for (i in 0 until n.childCount) lirePin(n.getChild(i), l, h, touches, entrer, prof + 1)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun scannerPin(l: Int, h: Int): Pair<Map<Int, android.graphics.Rect>, android.graphics.Rect?> {
+        val touches = HashMap<Int, android.graphics.Rect>()
+        val entrer = arrayOfNulls<android.graphics.Rect>(1)
+        lirePin(rootInActiveWindow, l, h, touches, entrer, 0)
+        if (touches.size < 5) {
+            try {
+                for (w in windows) lirePin(w.root, l, h, touches, entrer, 0)
+            } catch (e: Exception) {
+            }
+        }
+        return Pair(touches, entrer[0])
+    }
+
+    fun taperPin(pin: String, l: Int, h: Int): Boolean {
+        Thread {
+            // Pendant la saisie seulement, Astra a le droit de lire l'ecran de verrouillage.
+            var anciens: Array<String>? = null
+            var flagsAvant = 0
+            try {
+                val i1 = serviceInfo
+                if (i1 != null) {
+                    anciens = i1.packageNames
+                    flagsAvant = i1.flags
+                    i1.packageNames = null
+                    i1.flags = i1.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                    serviceInfo = i1
+                }
+            } catch (e: Exception) {
+            }
+            try {
+                Thread.sleep(700)
+                var essai = 0
+                var lu = scannerPin(l, h)
+                while (lu.first.size < 5 && essai < 12) {
+                    Thread.sleep(400)
+                    lu = scannerPin(l, h)
+                    essai++
+                }
+                Journal.ajouter("PIN : " + lu.first.size + " touches lues" +
+                    (if (lu.first.size < 5) " (positions fixes)" else ""))
+                val carte = HashMap<Int, android.graphics.Rect>(lu.first)
+                for (ch in pin) {
+                    if (!ch.isDigit()) continue
+                    val d = ch - '0'
+                    val r = carte[d] ?: scannerPin(l, h).first[d]
+                    if (r != null) {
+                        toucherAttendre(r.exactCenterX(), r.exactCenterY())
+                    } else {
+                        val col = if (d == 0) 1 else (d - 1) % 3
+                        val lig = if (d == 0) 3 else (d - 1) / 3
+                        toucherAttendre(l * pinX[col], h * pinY[lig])
+                    }
+                    Thread.sleep(350)
+                }
+                Thread.sleep(400)
+                val fin = scannerPin(l, h).second
+                if (fin != null) {
+                    toucherAttendre(fin.exactCenterX(), fin.exactCenterY())
+                    Journal.ajouter("PIN : touche Entrer appuyée")
+                }
+            } finally {
+                try {
+                    val i2 = serviceInfo
+                    if (i2 != null && anciens != null) {
+                        i2.packageNames = anciens
+                        i2.flags = flagsAvant
+                        serviceInfo = i2
+                    }
+                } catch (e: Exception) {
+                }
+            }
+        }.start()
+        return true
+    }
+
+    fun taperPinAncien(pin: String, l: Int, h: Int): Boolean {
+        Thread.sleep(800)
+        for (ch in pin) {
+            if (!ch.isDigit()) continue
+            val d = ch - '0'
+            val col = if (d == 0) 1 else (d - 1) % 3
+            val lig = if (d == 0) 3 else (d - 1) / 3
+            toucher(l * pinX[col], h * pinY[lig])
+            Thread.sleep(450)
+        }
+        return true
+    }
+}
+
+// patch_actions applique
+
+=== app/src/main/java/com/xillyam/astra/Messagerie.kt ===
+package com.xillyam.astra
+
+import android.content.Context
+import android.content.Intent
+import java.util.Locale
+
+object Messagerie {
+    @Volatile var etape = 0
+    @Volatile var t = 0L
+    private var contact = ""
+    private var message = ""
+    private var sms = false
+
+    fun annuler() { etape = 0; contact = ""; message = ""; sms = false }
+
+    fun demarrer(ctx: Context, c: String, m: String, parSms: Boolean = false): String {
+        if (c.isBlank()) return "À qui dois-je écrire ?"
+        sms = parSms
+        contact = if (parSms) c.trim() else Noms.exact(ctx, c.trim())
+        t = System.currentTimeMillis()
+        if (m.isBlank()) {
+            message = ""
+            etape = 1
+            return "Que veux-tu écrire à " + contact + " ?"
+        }
+        message = m.trim()
+        etape = 2
+        return "Je lui écris : " + message + ". J'envoie ?"
+    }
+
+    private fun lancer(ctx: Context): Boolean {
+        val pm = ctx.packageManager
+        val i = pm.getLaunchIntentForPackage("com.facebook.orca")
+            ?: pm.getLaunchIntentForPackage("com.facebook.mlite")
+            ?: return false
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        ctx.startActivity(i)
+        return true
+    }
+
+    fun suite(ctx: Context, texte: String, fin: (String) -> Unit): String {
+        val b = texte.lowercase(Locale.FRENCH)
+        t = System.currentTimeMillis()
+        if (Regex("\\b(annule|annuler|laisse tomber|oublie)\\b").containsMatchIn(b)) {
+            annuler()
+            return "D'accord, j'annule."
+        }
+        if (etape == 1) {
+            message = texte.trim()
+            etape = 2
+            return "Je lui écris : " + message + ". J'envoie ?"
+        }
+        if (Regex("\\b(oui|okay|ok|envoie|envoi|confirme|vas-y|d'accord|go)\\b").containsMatchIn(b)) {
+            val c = contact
+            val m = message
+            if (sms) {
+                etape = 0
+                Thread {
+                    val r = try { Sms.envoyer(ctx, c, m) } catch (e: Exception) { "Je n'ai pas pu envoyer le SMS." }
+                    try { if (r.contains("envoyé") && !r.contains(" pas ")) { Memoire.compter(ctx, c, "SMS"); Effacer.noter("SMS", c, m) } } catch (e: Exception) { }
+                    fin(r)
+                }.start()
+                return "J'envoie."
+            }
+            val acc = AstraAccess.instance
+            if (acc == null) {
+                annuler()
+                return "Il faut activer l'accessibilité d'Astra dans les paramètres."
+            }
+            if (!lancer(ctx)) {
+                annuler()
+                return "Messenger n'est pas installé."
+            }
+            etape = 0
+            Thread {
+                val r = try { acc.envoyer(c, m) } catch (e: Exception) { "Je n'ai pas pu envoyer le message." }
+                fin(r)
+            }.start()
+            return "J'envoie."
+        }
+        if (Regex("\\b(non|change|modifie|autre|refais)\\b").containsMatchIn(b)) {
+            etape = 1
+            return "Que veux-tu écrire à " + contact + " ?"
+        }
+        return "J'envoie le message à " + contact + " ? Dis oui ou non."
+    }
+}
+
+=== app/src/main/java/com/xillyam/astra/Photos.kt ===
+package com.xillyam.astra
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import java.util.concurrent.ConcurrentHashMap
+
+object Photos {
+    @Volatile var rev = 0
+    @Volatile var choisie: Long? = null
+    @Volatile var ecouteur: (() -> Unit)? = null
+    @Volatile private var ids: List<Long> = emptyList()
+    val cache = ConcurrentHashMap<Long, Bitmap>()
+
+    @Volatile var active: Long? = null
+    @Volatile var parole: ((String) -> Unit)? = null
+    private val detach = java.util.concurrent.CopyOnWriteArrayList<Long>()
+
+    fun detachees(): List<Long> = detach.toList()
+
+    // Photo sortie du bandeau : pas de change() ici, pour ne pas reconstruire le bandeau pendant le geste.
+    fun detacher(id: Long) {
+        if (id !in detach) detach.add(id)
+        active = id
+    }
+
+    fun retirerDetachee(id: Long) {
+        detach.remove(id)
+        if (active == id) active = detach.lastOrNull()
+        change()
+    }
+
+    fun fermerBandeau() {
+        ids = emptyList()
+        choisie = null
+        cache.clear()
+        change()
+    }
+
+    fun demander() {
+        parole?.invoke("Que veux-tu faire de cette photo ?")
+    }
+
+    fun liste(): List<Long> = ids
+
+    fun uri(id: Long): Uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+
+    // La photo que tu as touchee : sert aux prochaines actions (envoyer, decrire...).
+    fun uriChoisie(): Uri? = (active ?: choisie)?.let { uri(it) }
+
+    private fun change() {
+        rev++
+        ecouteur?.invoke()
+    }
+
+    fun choisir(id: Long) {
+        choisie = id
+        change()
+    }
+
+    fun vider() {
+        PhotoCarte.fermerTout()
+        detach.clear()
+        active = null
+        ids = emptyList()
+        choisie = null
+        cache.clear()
+        change()
+    }
+
+    // Partage la photo choisie : WhatsApp ou Messenger si demande, sinon le menu Android.
+    fun partager(ctx: Context, appli: String, contact: String = "", consigne: String = "", revenir: Boolean = true): String {
+        val u = uriChoisie() ?: return "Aucune photo n'est choisie."
+        val i = Intent(Intent.ACTION_SEND)
+        i.type = "image/*"
+        i.putExtra(Intent.EXTRA_STREAM, u)
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val a = AstraAccess.norm(appli)
+        val pkg = if (a.contains("whatsapp")) "com.whatsapp" else if (a.contains("messenger")) "com.facebook.orca" else if (a.contains("chatgpt") || a.contains("chat gpt")) "com.openai.chatgpt" else ""
+        val direct = pkg.isNotEmpty() && ctx.packageManager.getLaunchIntentForPackage(pkg) != null
+        if (direct) i.setPackage(pkg)
+        return try {
+            if (direct) ctx.startActivity(i)
+            else ctx.startActivity(Intent.createChooser(i, "Partager").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (direct && pkg == "com.openai.chatgpt") {
+                val acc = AstraAccess.instance
+                if (acc == null) "L'accessibilité n'est pas activée, écris la consigne dans ChatGPT."
+                else acc.envoyerPhotoChatGpt(if (consigne.isBlank()) "Améliore cette photo" else consigne)
+            } else if (direct && contact.isNotBlank()) {
+                val acc = AstraAccess.instance
+                if (acc == null) {
+                    "L'accessibilité n'est pas activée, choisis le contact à l'écran."
+                } else {
+                    val r = acc.envoyerPhotoA(contact, pkg)
+                    if (revenir) retour(ctx)
+                    r
+                }
+            } else if (direct) "Choisis le contact à l'écran." else "Choisis l'appli à l'écran."
+        } catch (e: Exception) {
+            Journal.ajouter("[photo] " + e.javaClass.simpleName)
+            "Je n'ai pas pu partager la photo."
+        }
+    }
+
+    // "Envoie ca dans cette discussion" : lit la discussion WhatsApp ou Messenger ouverte, puis envoie la photo choisie.
+    fun dansDiscussion(ctx: Context): String {
+        if (uriChoisie() == null) return "Aucune photo n'est choisie. Touche une photo dans la fenêtre."
+        val acc = AstraAccess.instance ?: return "L'accessibilité d'Astra n'est pas activée."
+        val d = acc.discussionOuverte()
+            ?: return "Je ne vois pas de discussion WhatsApp ou Messenger ouverte. Dis-moi à qui l'envoyer."
+        Journal.ajouter("[photo] discussion lue : " + d.second + " (" + d.first + ")")
+        val appli = if (d.first.startsWith("com.whatsapp")) "WhatsApp" else "Messenger"
+        return partager(ctx, appli, d.second, "", false)
+    }
+
+    private fun retour(ctx: Context) {
+        try {
+            val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            ctx.startActivity(i)
+        } catch (e: Exception) { }
+    }
+
+    private fun permission(ctx: Context): Boolean {
+        val p = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
+                else Manifest.permission.READ_EXTERNAL_STORAGE
+        return ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun montrer(ctx: Context, dossier: String, jours: Int): String {
+        if (!permission(ctx)) return "Je n'ai pas accès à tes photos. Autorise Photos dans les réglages d'Astra."
+        val cond = ArrayList<String>()
+        val args = ArrayList<String>()
+        if (jours > 0) {
+            cond.add(MediaStore.Images.Media.DATE_ADDED + " >= ?")
+            args.add(((System.currentTimeMillis() / 1000) - jours * 86400L).toString())
+        }
+        val cible = AstraAccess.norm(dossier)
+        val res = ArrayList<Long>()
+        val c = try {
+            ctx.contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME),
+                if (cond.isEmpty()) null else cond.joinToString(" AND "),
+                if (args.isEmpty()) null else args.toTypedArray(),
+                MediaStore.Images.Media.DATE_ADDED + " DESC"
+            )
+        } catch (e: Exception) { null } ?: return "Je n'ai pas pu lire tes photos."
+        c.use {
+            while (it.moveToNext() && res.size < 40) {
+                if (cible.isNotEmpty() && !AstraAccess.norm(it.getString(1) ?: "").contains(cible)) continue
+                res.add(it.getLong(0))
+            }
+        }
+        if (res.isEmpty()) return "Je ne trouve aucune photo correspondante."
+        ids = res
+        choisie = null
+        cache.clear()
+        change()
+        if (android.provider.Settings.canDrawOverlays(ctx)) {
+            PhotosFenetre.afficher(ctx)
+            return "Voilà " + res.size + " photos dans la fenêtre flottante. Touche celle que tu veux, puis dis-moi à qui l'envoyer ou dis : dans cette discussion."
+        }
+        try {
+            val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                ctx.startActivity(i)
+            }
+        } catch (e: Exception) { }
+        return "Voilà " + res.size + " photos. Fais défiler et touche celle que tu veux."
+    }
+
+    fun miniature(ctx: Context, id: Long, taille: Int = 240): Bitmap? {
+        try {
+            val u = uri(id)
+            val o = BitmapFactory.Options()
+            o.inJustDecodeBounds = true
+            ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o) }
+            var s = 1
+            while (o.outWidth / (s * 2) >= taille && o.outHeight / (s * 2) >= taille) s *= 2
+            val o2 = BitmapFactory.Options()
+            o2.inSampleSize = s
+            val b = ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o2) } ?: return null
+            val rot = try {
+                ctx.contentResolver.openInputStream(u)?.use {
+                    android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+                } ?: 1
+            } catch (e: Exception) { 1 }
+            val deg = when (rot) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+            if (deg == 0f) return b
+            val m = Matrix()
+            m.postRotate(deg)
+            return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+        } catch (e: Exception) {
+            return null
+        }
+    }
+}
+
+=== app/src/main/java/com/xillyam/astra/LireMessages.kt ===
+package com.xillyam.astra
+
+import android.Manifest
+import android.app.Notification
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.ContactsContract
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// Les notifications arrivent par AstraNotif.kt. Tout reste en memoire, rien n'est ecrit sur le telephone.
+object LireMessages {
+    class Msg(val appli: String, val qui: String, val texte: String, val quand: Long)
+
+    @Volatile var lu = false
+    private val tampon = ArrayList<Msg>()
+    private val PAQUETS = mapOf(
+        "com.whatsapp" to "WhatsApp",
+        "com.whatsapp.w4b" to "WhatsApp",
+        "com.facebook.orca" to "Messenger",
+        "com.facebook.mlite" to "Messenger"
+    )
+
+    @Synchronized
+    private fun ajouter(m: Msg) {
+        val dup = tampon.any {
+            it.appli == m.appli && it.qui == m.qui && it.texte == m.texte && Math.abs(it.quand - m.quand) < 2000
+        }
+        if (dup) return
+        tampon.add(m)
+        while (tampon.size > 60) tampon.removeAt(0)
+    }
+
+    @Synchronized
+    private fun copie(): List<Msg> = ArrayList(tampon)
+
+    private fun bruit(m: Msg): Boolean {
+        val t = AstraAccess.norm(m.texte)
+        val q = AstraAccess.norm(m.qui)
+        if (t.isEmpty()) return true
+        if (Regex("^\\d+ (new |nouveaux )?messages?").containsMatchIn(t)) return true
+        if (t.contains("verification des nouveaux messages") || t.contains("checking for new messages")) return true
+        if (q == "whatsapp" || q == "messenger") return true
+        return false
+    }
+
+    @Suppress("DEPRECATION")
+    fun noter(sbn: StatusBarNotification) {
+        val appli = PAQUETS[sbn.packageName] ?: return
+        val n = sbn.notification ?: return
+        if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        val ex = n.extras ?: return
+        val titre = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
+        val texte = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
+        val liste = ArrayList<Msg>()
+        val arr = ex.getParcelableArray("android.messages")
+        if (arr != null) {
+            for (p in arr) {
+                val b = p as? Bundle ?: continue
+                val t = b.getCharSequence("text")?.toString()?.trim() ?: continue
+                if (t.isEmpty()) continue
+                val s = b.getCharSequence("sender")?.toString()?.trim()
+                val h = b.getLong("time", 0L)
+                liste.add(Msg(appli, if (s.isNullOrEmpty()) titre else s, t, if (h > 0) h else sbn.postTime))
+            }
+        }
+        if (liste.isEmpty()) {
+            if (texte.isEmpty() || titre.isEmpty()) return
+            liste.add(Msg(appli, titre, texte, sbn.postTime))
+        }
+        for (m in liste) if (!bruit(m)) ajouter(m)
+    }
+
+    private fun dist(a: String, b: String): Int {
+        val d = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) d[i][0] = i
+        for (j in 0..b.length) d[0][j] = j
+        for (i in 1..a.length) for (j in 1..b.length) {
+            val c = if (a[i - 1] == b[j - 1]) 0 else 1
+            d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c)
+        }
+        return d[a.length][b.length]
+    }
+
+    // Tous les mots du nom demande doivent retrouver un mot du contact (tolerance d'une lettre).
+    private fun proche(nom: String, cible: String): Boolean {
+        if (nom.isEmpty() || cible.isEmpty()) return false
+        val mots = nom.split(" ")
+        return cible.split(" ").all { mc ->
+            mots.any { mn ->
+                mn == mc || (mc.length >= 3 && mn.startsWith(mc)) ||
+                    (mn.length >= 4 && mc.length >= 4 && dist(mn, mc) <= 1)
+            }
+        }
+    }
+
+    private fun cleNum(n: String): String {
+        val d = n.filter { it.isDigit() }
+        return if (d.length > 9) d.takeLast(9) else d
+    }
+
+    private fun numeros(ctx: Context, cible: String): List<String>? {
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
+        val r = ArrayList<String>()
+        val c = ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null, null, null
+        ) ?: return r
+        c.use {
+            while (it.moveToNext()) {
+                val nom = AstraAccess.norm(it.getString(0) ?: "")
+                if (proche(nom, cible)) {
+                    val k = cleNum(it.getString(1) ?: "")
+                    if (k.isNotEmpty() && !r.contains(k)) r.add(k)
+                }
+            }
+        }
+        return r
+    }
+
+    private fun nomDe(ctx: Context, num: String): String {
+        if (num.isEmpty()) return "un inconnu"
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return num
+        try {
+            val u = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(num))
+            ctx.contentResolver.query(u, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) return it.getString(0) ?: num
+            }
+        } catch (e: Exception) { }
+        return num
+    }
+
+    private fun lireSms(ctx: Context): ArrayList<Msg> {
+        if (ctx.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            throw SecurityException("sms")
+        }
+        val r = ArrayList<Msg>()
+        val c = ctx.contentResolver.query(
+            Uri.parse("content://sms/inbox"), arrayOf("address", "body", "date"),
+            null, null, "date DESC LIMIT 300"
+        ) ?: return r
+        c.use {
+            while (it.moveToNext()) {
+                val corps = (it.getString(1) ?: "").trim()
+                if (corps.isNotEmpty()) r.add(Msg("SMS", it.getString(0) ?: "", corps, it.getLong(2)))
+            }
+        }
+        return r
+    }
+
+    private fun ecouteActive(ctx: Context): Boolean {
+        val s = android.provider.Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: return false
+        return s.contains(ctx.packageName)
+    }
+
+    private fun quand(t: Long): String {
+        val s = (System.currentTimeMillis() - t) / 1000
+        return when {
+            s < 60 -> "à l'instant"
+            s < 3600 -> "il y a " + (s / 60) + (if (s / 60 == 1L) " minute" else " minutes")
+            s < 86400 -> "il y a " + (s / 3600) + (if (s / 3600 == 1L) " heure" else " heures")
+            else -> "le " + SimpleDateFormat("EEEE d MMMM 'à' HH 'heures' mm", Locale.FRENCH).format(Date(t))
+        }
+    }
+
+    private fun heure(t: Long): String {
+        val jour = SimpleDateFormat("yyyyMMdd", Locale.FRENCH)
+        val meme = jour.format(Date(t)) == jour.format(Date())
+        return SimpleDateFormat(if (meme) "HH:mm" else "dd/MM HH:mm", Locale.FRENCH).format(Date(t))
+    }
+
+    private fun nettoyer(t: String): String =
+        t.replace(Regex("https?://\\S+"), "un lien")
+            .replace(Regex("[\\p{So}\\p{Cs}\\u200d\\uFE0F]"), "")
+            .replace(Regex("\\s+"), " ").trim()
+
+    fun lire(ctx: Context, contact: String, nombre: Int, appli: String): String {
+        lu = true
+        val n = if (nombre <= 0) 2 else nombre.coerceIn(1, 5)
+        val a = AstraAccess.norm(appli)
+        val me0 = a.contains("messenger") || a.contains("facebook")
+        val wa0 = a.contains("whatsapp")
+        val sms0 = a.contains("sms") || a.contains("texto") || (a.contains("message") && !me0)
+        val tout = a.isEmpty() || (!me0 && !wa0 && !sms0)
+        val sms = tout || sms0
+        val wa = tout || wa0
+        val me = tout || me0
+        val cible = AstraAccess.norm(contact)
+        val liste = ArrayList<Msg>()
+        var smsRefuse = false
+        var contactsRefuses = false
+
+        if (sms) {
+            val tous = try { lireSms(ctx) } catch (e: SecurityException) { smsRefuse = true; ArrayList<Msg>() }
+            if (cible.isEmpty()) {
+                liste.addAll(tous)
+            } else if (!smsRefuse) {
+                val nums = numeros(ctx, cible)
+                if (nums == null) contactsRefuses = true
+                else liste.addAll(tous.filter { m -> nums.contains(cleNum(m.qui)) })
+            }
+        }
+        if (wa || me) {
+            for (m in copie()) {
+                val ok = (m.appli == "WhatsApp" && wa) || (m.appli == "Messenger" && me)
+                if (!ok) continue
+                if (cible.isNotEmpty()) {
+                    val debut = AstraAccess.norm(m.texte.substringBefore(":", ""))
+                    if (!proche(AstraAccess.norm(m.qui), cible) && !proche(debut, cible)) continue
+                }
+                liste.add(m)
+            }
+        }
+
+        if (liste.isEmpty()) {
+            if (smsRefuse && !wa && !me) return "Autorise d'abord les SMS pour Astra dans les réglages de l'application."
+            if (contactsRefuses && !wa && !me) return "Autorise d'abord les contacts pour Astra dans les réglages de l'application."
+            var m = "Je n'ai trouvé aucun message" + (if (cible.isEmpty()) "" else " de " + contact.trim()) + "."
+            if (wa || me) {
+                m += if (!ecouteActive(ctx)) " Active l'accès aux notifications pour Astra pour que je lise WhatsApp et Messenger."
+                else " Pour WhatsApp et Messenger, je ne vois que les messages arrivés depuis qu'Astra tourne."
+            }
+            return m
+        }
+
+        val choisis = liste.sortedByDescending { it.quand }.take(n)
+        val carte = StringBuilder()
+        val voix = StringBuilder()
+        if (choisis.size > 1) voix.append("Voici tes ").append(choisis.size).append(" derniers messages. ")
+        for ((i, m) in choisis.withIndex()) {
+            val qui = if (m.appli == "SMS") nomDe(ctx, m.qui) else m.qui
+            carte.append(qui).append(" (").append(m.appli).append(", ").append(heure(m.quand)).append(")\n")
+                .append(m.texte.take(500))
+            if (i < choisis.size - 1) carte.append("\n\n")
+            voix.append("Message de ").append(qui)
+                .append(if (m.appli == "SMS") " par SMS, " else " sur " + m.appli + ", ")
+                .append(quand(m.quand)).append(" : ")
+                .append(nettoyer(m.texte).take(350)).append(". ")
+        }
+        if (smsRefuse) voix.append("Les SMS ne sont pas autorisés pour Astra.")
+        Cartes.poser("MESSAGES", carte.toString())
+        return voix.toString().trim()
+    }
+}
+
+=== app/src/main/java/com/xillyam/astra/Effacer.kt ===
+package com.xillyam.astra
+
+import android.content.Context
+
+// Retient le dernier message envoye par Astra (en memoire seulement) pour pouvoir l'effacer.
+object Effacer {
+    @Volatile private var appli = ""
+    @Volatile private var contact = ""
+    @Volatile private var texte = ""
+    @Volatile private var quand = 0L
+
+    fun noter(a: String, c: String, m: String) {
+        appli = a
+        contact = c
+        texte = m
+        quand = System.currentTimeMillis()
+    }
+
+    fun effacer(ctx: Context): String {
+        if (appli.isEmpty() || System.currentTimeMillis() - quand > 600000) {
+            return "Je n'ai rien envoyé récemment à effacer."
+        }
+        if (appli == "SMS") return "Je ne peux pas effacer un SMS déjà envoyé."
+        val acc = AstraAccess.instance ?: return "L'accessibilité d'Astra n'est pas activée."
+        val pkg = if (appli == "WhatsApp") "com.whatsapp" else "com.facebook.orca"
+        val r = acc.effacerDernier(pkg, contact, texte)
+        if (r.startsWith("Message effacé")) {
+            appli = ""
+            texte = ""
+        }
+        return r
+    }
+}
+
+=== app/src/main/java/com/xillyam/astra/Moi.kt ===
+package com.xillyam.astra
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.Normalizer
+
+/** Cerveau local d'Astra : comprend les ordres simples sans internet et apprend du vocabulaire. */
+object Moi {
+    private val BASE = mapOf(
+        "lampe" to setOf("lampe", "torche", "flash", "lanterne"),
+        "capture_ecran" to setOf("capture", "screenshot", "screenshoot"),
+        "prendre_photo" to setOf("photo", "selfie", "photographie")
+    )
+    private val STOP = setOf(
+        "astra", "pour", "dans", "avec", "tout", "tous", "cette", "mets", "peux", "veux", "allume",
+        "eteins", "eteint", "prends", "prend", "fais", "faire", "prendre", "vite", "stp", "plis",
+        "plait", "moi", "toi", "que", "qui", "quoi", "sur", "une", "des", "les", "est", "pas"
+    )
+    private var cache: JSONObject? = null
+
+    private fun tokens(texte: String): List<String> = Texte.mots(texte)
+
+    private fun distance(a: String, b: String): Int {
+        var prec = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cout = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(prec[j] + 1, cur[j - 1] + 1, prec[j - 1] + cout)
+            }
+            prec = cur
+        }
+        return prec[b.length]
+    }
+
+    private fun proche(dit: String, connu: String): Boolean {
+        if (dit == connu) return true
+        return dit.length >= 5 && connu.length >= 5 && Math.abs(dit.length - connu.length) <= 1 && distance(dit, connu) <= 1
+    }
+
+    private fun charger(ctx: Context): JSONObject {
+        cache?.let { return it }
+        val j = try {
+            val f = File(ctx.filesDir, "moi.json")
+            if (f.exists()) JSONObject(f.readText()) else JSONObject()
+        } catch (e: Exception) { JSONObject() }
+        cache = j
+        return j
+    }
+
+    // Mots de base + mots appris (vus au moins 2 fois avec cet outil).
+    private fun motsDe(ctx: Context, outil: String): Set<String> {
+        val r = HashSet<String>(BASE[outil] ?: emptySet())
+        val o = charger(ctx).optJSONObject(outil)
+        if (o != null) for (k in o.keys()) if (o.optInt(k) >= 2) r.add(k)
+        return r
+    }
+
+    private fun interdit(ctx: Context, cle: String, outil: String): Boolean = try {
+        val f = File(ctx.filesDir, "erreurs.json")
+        if (!f.exists()) false else {
+            val v = JSONObject(f.readText()).optString(cle)
+            v.isNotEmpty() && (v == outil || v == "*")
+        }
+    } catch (e: Exception) { false }
+
+    private fun decider(ctx: Context, t: List<String>): Pair<String, JSONObject>? {
+        val rest0 = t.drop(1).filter { it !in setOf("le", "la", "l", "les", "mon", "ma", "mes", "un", "une") }
+        // Ouvrir une appli : "ouvre WhatsApp"
+        if (t.size >= 2 && t[0] in setOf("ouvre", "ouvrir", "lance", "lancer")) {
+            val bloque = setOf("tel", "telephone", "portable", "phone", "mobile", "ecran", "session", "code", "pin",
+                "message", "messages", "discussion", "conversation", "musique", "photo", "photos")
+            if (rest0.isEmpty() || rest0.any { it in bloque }) return null
+            return Pair("ouvrir_appli", JSONObject().put("nom", rest0.joinToString(" ")))
+        }
+        // Recherche web explicite : "cherche recette crepes"
+        if (t.size >= 2 && t[0] in setOf("cherche", "recherche", "google")) {
+            if (t.any { it in setOf("musique", "contact", "photo", "photos", "message", "messages") }) return null
+            return Pair("recherche_web", JSONObject().put("requete", rest0.joinToString(" ")))
+        }
+        if (t.size > 6) return null
+        for (outil in BASE.keys) {
+            val mots = motsDe(ctx, outil)
+            if (!t.any { w -> mots.any { proche(w, it) } }) continue
+            when (outil) {
+                "lampe" -> {
+                    val off = t.any { it in setOf("eteins", "eteint", "coupe", "desactive", "arrete") }
+                    return Pair("lampe", JSONObject().put("allumer", !off))
+                }
+                "capture_ecran" -> {
+                    if (t.any { it in setOf("envoie", "partage", "montre", "video", "filme") }) continue
+                    return Pair("capture_ecran", JSONObject())
+                }
+                "prendre_photo" -> {
+                    if (!t.any { it in setOf("prends", "prend", "prendre", "fais", "faire", "photographie") }) continue
+                    if (t.any { it in setOf("galerie", "montre", "envoie", "partage", "derniere", "dernieres", "cette") }) continue
+                    val cam = if (t.any { it == "selfie" || it == "avant" }) "avant"
+                        else if (t.any { it == "arriere" || it == "derriere" }) "arriere" else ""
+                    return Pair("prendre_photo", JSONObject().put("camera", cam))
+                }
+            }
+        }
+        return table(ctx, t)
+    }
+
+
+    private val NOMBRES = mapOf(
+        "zero" to 0, "deux" to 2, "trois" to 3, "quatre" to 4, "cinq" to 5, "six" to 6,
+        "sept" to 7, "huit" to 8, "neuf" to 9, "dix" to 10, "onze" to 11, "douze" to 12,
+        "treize" to 13, "quatorze" to 14, "quinze" to 15, "seize" to 16, "vingt" to 20,
+        "trente" to 30, "quarante" to 40, "cinquante" to 50, "soixante" to 60, "cent" to 100
+    )
+
+    /** Nombre en chiffres ou en lettres (0 à 100), null si aucun. */
+    private fun nombre(t: List<String>): Int? {
+        val l = t.toMutableList()
+        val i = l.indexOf("pour")
+        if (i >= 0 && i + 1 < l.size && l[i + 1] == "cent") { l.removeAt(i + 1); l.removeAt(i) }
+        val chiffres = l.firstOrNull { w -> w.all { c -> c.isDigit() } }
+        if (chiffres != null) return chiffres.toIntOrNull()?.coerceIn(0, 100)
+        var total = 0
+        var trouve = false
+        var k = 0
+        while (k < l.size) {
+            val w = l[k]
+            if (w == "quatre" && k + 1 < l.size && l[k + 1].startsWith("vingt")) {
+                total += 80; trouve = true; k += 2; continue
+            }
+            val v = NOMBRES[w]
+            if (v != null) { total += v; trouve = true }
+            k++
+        }
+        return if (trouve) total.coerceIn(0, 100) else null
+    }
+
+    /** Table d'actions : mots-cles -> outil + parametres. */
+    private fun table(ctx: Context, t: List<String>): Pair<String, JSONObject>? {
+        fun a(vararg m: String) = t.any { it in m }
+        val j = t.joinToString(" ")
+        val n = nombre(t)
+        val plus = a("monte", "augmente", "plus", "fort", "haut")
+        val moins = a("baisse", "diminue", "reduis", "moins", "bas")
+
+        if (a("luminosite")) {
+            val o = JSONObject()
+            when {
+                a("auto", "automatique") -> o.put("action", "auto")
+                n != null -> o.put("action", "regler").put("pourcent", n.coerceAtLeast(1))
+                plus -> o.put("action", "plus")
+                moins -> o.put("action", "moins")
+                else -> return null
+            }
+            return Pair("luminosite", o)
+        }
+        if (a("volume")) {
+            val flux = when {
+                a("sonnerie") -> "sonnerie"
+                a("alarme") -> "alarme"
+                a("appel") -> "appel"
+                else -> "musique"
+            }
+            val o = JSONObject().put("flux", flux)
+            when {
+                a("coupe", "muet", "silence") -> o.put("action", "couper")
+                a("remets", "remet", "retablis", "reactive") -> o.put("action", "remettre")
+                n != null -> o.put("action", "niveau").put("pourcent", n)
+                plus -> o.put("action", "monter")
+                moins -> o.put("action", "baisser")
+                else -> return null
+            }
+            return Pair("volume_reglage", o)
+        }
+        val wifi = j.contains("wifi") || j.contains("wi fi")
+        if ((wifi || a("bluetooth")) &&
+            a("active", "allume", "coupe", "eteins", "eteint", "desactive", "arrete")) {
+            val off = a("coupe", "eteins", "eteint", "desactive", "arrete")
+            return Pair("wifi_bluetooth", JSONObject()
+                .put("quoi", if (a("bluetooth")) "bluetooth" else "wifi").put("allumer", !off))
+        }
+        if (a("doublons", "doublon"))
+            return Pair("musique_doublons", JSONObject().put("confirmer", true))
+        if (t.size >= 2 && t[0] in setOf("joue", "jouer") && !a("au", "aux", "pause")) {
+            val titre = t.drop(1).filter {
+                it !in setOf("de", "du", "des", "la", "le", "les", "moi", "musique", "un", "une", "d", "l")
+            }.joinToString(" ")
+            if (titre.isNotEmpty())
+                return Pair("musique_jouer", JSONObject().put("titres", JSONArray().put(titre)))
+        }
+        val zik = a("musique", "morceau", "chanson", "titre")
+        if (zik || (t.size == 1 && a("suivant", "precedent", "prochain"))) {
+            val act = when {
+                a("suivant", "suivante", "prochain", "prochaine", "passe") -> "suivant"
+                a("precedent", "precedente") -> "precedent"
+                a("pause", "stop", "arrete", "coupe", "eteins", "eteint") -> "pause"
+                a("reprends", "reprend", "lecture", "continue", "remets") -> "lecture"
+                else -> null
+            }
+            if (act != null) return Pair("musique_controle", JSONObject().put("action", act))
+        }
+        if (a("veille") || (a("pause") && a("toi")))
+            return Pair("mettre_en_pause", JSONObject())
+        if (a("eteins", "eteint", "arrete") && a("toi") && !a("ecran"))
+            return Pair("eteindre_astra", JSONObject())
+        if (a("ferme", "fermer") && a("photo", "photos", "galerie"))
+            return Pair("fermer_photos", JSONObject())
+        if (a("montre", "affiche") && a("photos", "galerie") && !a("envoie", "partage"))
+            return Pair("montrer_photos", JSONObject())
+        if ((a("filme") || (a("video") && a("prends", "prend", "fais", "enregistre", "lance"))) &&
+            !a("galerie", "montre", "envoie", "partage")) {
+            val cam = if (a("selfie", "avant")) "avant" else if (a("arriere", "derriere")) "arriere" else ""
+            val o = JSONObject().put("camera", cam)
+            if (a("seconde", "secondes") && n != null && n > 0) o.put("secondes", n)
+            return Pair("prendre_video", o)
+        }
+        if (a("transparence") && n != null)
+            return Pair("transparence_fenetres", JSONObject().put("pourcent", n.coerceIn(20, 100)))
+        if (a("fenetres", "fenetre")) {
+            if (a("reduis", "retrecis", "diminue", "reduire"))
+                return Pair("fenetres_taille", JSONObject().put("action", "reduire"))
+            if (a("agrandis", "agrandir", "augmente"))
+                return Pair("fenetres_taille", JSONObject().put("action", "agrandir"))
+        }
+        return null
+    }
+
+    private val REMPLI = setOf(
+        "le", "la", "l", "les", "a", "au", "aux", "mon", "ma", "mes", "un", "une", "moi", "me", "s", "il", "te",
+        "plait", "stp", "svp", "vite", "pour", "sur", "tout", "suite", "maintenant", "numero",
+        "sms", "texto", "textos", "message", "messages", "texte", "whatsapp", "watsap", "whatsap", "ouatsap",
+        "messenger", "messager", "facebook", "envoie", "envoyer", "envoi", "ecris", "ecrire", "ecrit",
+        "appelle", "appeler"
+    )
+    private val ALIAS_APPLI = mapOf(
+        "watsap" to "WhatsApp", "whatsap" to "WhatsApp", "ouatsap" to "WhatsApp", "whatsapp" to "WhatsApp",
+        "youtub" to "YouTube", "youtube" to "YouTube", "tiktok" to "TikTok", "snapchat" to "Snapchat",
+        "instagram" to "Instagram", "insta" to "Instagram", "messenger" to "Messenger",
+        "messager" to "Messenger", "telegram" to "Telegram", "spotify" to "Spotify",
+        "netflix" to "Netflix", "gmail" to "Gmail", "chrome" to "Chrome"
+    )
+
+    /** Remplace un surnom (maman, mon chef...) par le vrai nom du contact. */
+    fun resolu(ctx: Context, c: String): String {
+        val cn = AstraAccess.norm(c)
+        for ((k, v) in Memoire.surnoms(ctx)) {
+            val kn = AstraAccess.norm(k)
+            if (kn == cn || proche(cn, kn)) return v
+        }
+        return c
+    }
+
+    private fun contactDe(l: List<String>): String {
+        val coupe = setOf("sur", "dis", "disant", "que", "qu", "en", "avec", "et")
+        val r = ArrayList<String>()
+        for (w in l) {
+            if (w in coupe) break
+            if (w in REMPLI) continue
+            r.add(w)
+        }
+        return r.joinToString(" ")
+    }
+
+    private fun texteMessage(texte: String): String {
+        val m = Regex("(?i)\\b(?:dis[- ]?lui|dis[- ]?leur|en disant|qui dit|disant)\\s*(?:que\\s+|qu['’]\\s*)?(.+)$")
+            .find(texte.trim())
+        return m?.groupValues?.get(1)?.trim() ?: ""
+    }
+
+    /** Duree en secondes : "dix minutes", "une heure et demie", "un quart d'heure". */
+    private fun duree(t: List<String>): Int? {
+        if (t.contains("quart") && t.contains("heure")) return 900
+        if (t.zipWithNext().any { it.first.startsWith("demi") && it.second.startsWith("heure") }) return 1800
+        var total = 0
+        var cur = 0
+        var last = 0
+        var vu = false
+        var k = 0
+        while (k < t.size) {
+            val w = t[k]
+            val d = w.toIntOrNull()
+            val unite = when {
+                w.startsWith("heure") -> 3600
+                w.startsWith("minute") || w == "min" -> 60
+                w.startsWith("seconde") || w == "sec" -> 1
+                else -> 0
+            }
+            if (d != null) cur = d
+            else if (w == "quatre" && k + 1 < t.size && t[k + 1].startsWith("vingt")) { cur += 80; k++ }
+            else if (NOMBRES[w] != null) cur += NOMBRES[w]!!
+            else if (w == "un" || w == "une") cur += 1
+            else if (unite > 0) {
+                total += (if (cur == 0) 1 else cur) * unite
+                cur = 0; last = unite; vu = true
+            } else if ((w == "demie" || w == "demi") && last > 0) { total += last / 2; vu = true }
+            k++
+        }
+        return if (vu && total > 0) total else null
+    }
+
+    /** Ordres qui contiennent un contact, un numero, une duree, une heure ou un nom d'appli. */
+    private fun social(ctx: Context, texte: String, t: List<String>): Pair<String, JSONObject>? {
+        if (t.isEmpty()) return null
+        fun a(vararg m: String) = t.any { it in m }
+        val j = t.joinToString(" ")
+
+        // Appli aux noms approchants
+        if (t.size >= 2 && t[0] in setOf("ouvre", "ouvrir", "lance", "lancer")) {
+            val nom = t.drop(1).filter { it !in setOf("le", "la", "l", "les", "mon", "ma") }.joinToString("")
+            ALIAS_APPLI[nom]?.let { return Pair("ouvrir_appli", JSONObject().put("nom", it)) }
+        }
+
+        // Minuteur
+        if (a("minuteur", "timer", "chrono") || j.contains("compte a rebours")) {
+            val d = duree(t) ?: return null
+            return Pair("minuteur", JSONObject().put("secondes", d))
+        }
+
+        // Alarme
+        if (a("alarme", "reveil", "reveille") && !a("volume", "sonnerie")) {
+            var h: Int? = null
+            var mi = 0
+            val m = Regex("(\\d{1,2})\\s*(?:h|heures?|:)\\s*(\\d{2})?").find(texte.lowercase())
+            if (m != null) {
+                h = m.groupValues[1].toInt()
+                val g = m.groupValues[2]
+                mi = if (g.isNotEmpty()) g.toInt() else if (a("demie", "demi")) 30 else if (a("quart")) 15 else 0
+            } else if (a("midi")) {
+                h = 12
+            } else {
+                val idx = t.indexOfFirst { it.startsWith("heure") }
+                if (idx > 0) {
+                    h = nombre(t.subList(maxOf(0, idx - 3), idx))
+                    val rest = t.drop(idx + 1)
+                    if (rest.contains("moins") && rest.contains("quart")) { h = (h ?: 0) - 1; mi = 45 }
+                    else if (rest.contains("demie") || rest.contains("demi")) mi = 30
+                    else if (rest.contains("quart")) mi = 15
+                    else mi = nombre(rest.take(3)) ?: 0
+                }
+            }
+            if (h == null || h < 0 || h > 23 || mi < 0 || mi > 59) return null
+            return Pair("alarme", JSONObject().put("heure", h).put("minute", mi))
+        }
+
+        // Appeler un contact ou un numero (l'appel reste a confirmer)
+        val coup = a("coup") && a("fil")
+        if (t[0] in setOf("appelle", "appeler", "telephone", "contacte") || coup) {
+            val rest = if (coup) t.drop(t.indexOfLast { it == "a" || it == "au" } + 1) else t.drop(1)
+            val r2 = rest.filter { it !in setOf("le", "la", "numero", "au", "et") }
+            val chiffres = r2.isNotEmpty() && r2.all { w -> w.all { c -> c.isDigit() } || NOMBRES.containsKey(w) }
+            if (chiffres)
+                return Pair("appeler", JSONObject().put("contact", "").put("numero", r2.joinToString(" ")))
+            val c = resolu(ctx, contactDe(rest))
+            if (c.isEmpty()) return null
+            return Pair("appeler", JSONObject().put("contact", c).put("numero", ""))
+        }
+
+        // Ecrire a quelqu'un : application obligatoire
+        if (a("envoie", "envoyer", "envoi", "ecris", "ecrire", "ecrit") &&
+            !a("photo", "photos", "capture", "video", "musique", "position")) {
+            val wa = a("whatsapp", "watsap", "whatsap", "ouatsap")
+            val mess = a("messenger", "messager", "facebook")
+            val sms = a("sms", "texto", "textos") || j.contains("message texte")
+            val outil = when {
+                wa -> "envoyer_whatsapp"
+                mess -> "envoyer_message"
+                sms -> "envoyer_sms"
+                else -> null
+            }
+            if (outil != null) {
+                val i = t.indexOfFirst { it == "a" || it == "au" || it == "aux" }
+                val c = resolu(ctx, contactDe(if (i >= 0) t.drop(i + 1) else t.drop(1)))
+                if (c.isNotEmpty())
+                    return Pair(outil, JSONObject().put("contact", c).put("message", texteMessage(texte)))
+            }
+        }
+
+        // Lire les messages
+        if (a("lis", "lit", "lire", "lisez") && a("message", "messages", "sms", "texto", "textos") &&
+            !a("ecris", "envoie")) {
+            val i = t.indexOfFirst { it in setOf("de", "d", "par") }
+            val c = if (i >= 0) resolu(ctx, contactDe(t.drop(i + 1))) else ""
+            val appli = when {
+                a("whatsapp", "watsap", "whatsap", "ouatsap") -> "whatsapp"
+                a("messenger", "messager", "facebook") -> "messenger"
+                a("sms", "texto", "textos") -> "sms"
+                else -> ""
+            }
+            return Pair("lire_messages", JSONObject()
+                .put("contact", c).put("nombre", nombre(t) ?: 2).put("appli", appli))
+        }
+        return null
+    }
+
+
+    private val PLUS_W = setOf("plus", "monte", "augmente", "encore", "davantage", "haut", "fort")
+    private val MOINS_W = setOf("moins", "baisse", "diminue", "reduis", "bas", "doucement", "faible")
+    private val OK_W = setOf("un", "peu", "tout", "petit", "legerement", "beaucoup", "tres", "pas", "autant", "le", "ca", "cela", "aussi")
+
+    /** "un peu plus", "baisse un peu", "encore" : agit sur le dernier volume ou la derniere luminosite. */
+    private fun ajuster(ctx: Context, t: List<String>): String? {
+        val x = dernier ?: return null
+        if (System.currentTimeMillis() - dernierT > 300000L) return null
+        if (t.size > 6) return null
+        if (!t.all { it in PLUS_W || it in MOINS_W || it in OK_W }) return null
+        val plus = t.any { it in PLUS_W }
+        val moins = t.any { it in MOINS_W }
+        if (plus == moins) return null
+        val o = JSONObject(x.second.toString())
+        val nom = x.first
+        if (nom == "volume_reglage") {
+            o.put("action", if (plus) "monter" else "baisser")
+            if (!o.has("flux")) o.put("flux", "musique")
+            o.remove("pourcent")
+        } else if (nom == "luminosite") {
+            o.put("action", if (plus) "plus" else "moins")
+            o.remove("pourcent")
+        } else return null
+        return Agent.faire(ctx, nom, o)
+    }
+
+    @Volatile private var dernierSocial: Pair<String, JSONObject>? = null
+    @Volatile private var dernierSocialT = 0L
+    private val SOCIAL_CTX = setOf("envoyer_sms", "envoyer_whatsapp", "envoyer_message", "appeler")
+
+    /** "pareil pour Karim", "et pour Karim", "et a Karim" : meme ordre, autre contact (appel : oui requis). */
+    private fun pareilPour(ctx: Context, t: List<String>): String? {
+        val x = dernierSocial ?: return null
+        if (System.currentTimeMillis() - dernierSocialT > 600000L) return null
+        if (t[0] !in setOf("pareil", "idem", "meme", "et")) return null
+        val i = t.indexOfFirst { it == "pour" || it == "a" || it == "au" }
+        if (i < 1 || i > 2 || t.size < i + 2 || t.size > i + 4) return null
+        val c = resolu(ctx, contactDe(t.drop(i + 1)))
+        val interdits = setOf("quelle", "quel", "quels", "combien", "comment", "pourquoi", "quoi", "qui", "ou", "quand", "cette", "ce", "ca")
+        if (c.isEmpty() || c.split(" ").any { it in interdits }) return null
+        val o = JSONObject(x.second.toString()).put("contact", c)
+        if (x.first == "appeler") o.put("numero", "")
+        val rep = Agent.faire(ctx, x.first, o)
+        if (x.first == "appeler" && rep.contains("Dis oui pour confirmer")) Direct.attendreOui()
+        return rep
+    }
+
+    private val ANNULE_W = setOf("annule ca", "annule", "defais ca", "defais", "reviens en arriere",
+        "remets comme avant", "remets comme c etait", "inverse", "inverse ca", "fais l inverse", "l inverse")
+
+    fun derniereAction(): String? {
+        val d = dernier ?: return null
+        if (System.currentTimeMillis() - dernierT > 600000L) return null
+        return d.first
+    }
+
+    /** "annule ca" : fait l'inverse de la derniere action simple (lampe, volume, luminosite, wifi, musique, fenetres). */
+    private fun inverser(ctx: Context): String? {
+        val x = dernier ?: return null
+        if (System.currentTimeMillis() - dernierT > 300000L) return null
+        val o = JSONObject(x.second.toString())
+        val act = o.optString("action")
+        when (x.first) {
+            "lampe", "wifi_bluetooth" -> o.put("allumer", !o.optBoolean("allumer", true))
+            "volume_reglage" -> o.put("action", when (act) {
+                "monter" -> "baisser"
+                "baisser" -> "monter"
+                "couper" -> "remettre"
+                "remettre" -> "couper"
+                else -> return null
+            })
+            "luminosite" -> o.put("action", when (act) {
+                "plus" -> "moins"
+                "moins" -> "plus"
+                else -> return null
+            })
+            "fenetres_taille" -> o.put("action", when (act) {
+                "reduire" -> "agrandir"
+                "agrandir" -> "reduire"
+                else -> return null
+            })
+            "musique_controle" -> o.put("action", when (act) {
+                "pause" -> "lecture"
+                "lecture" -> "pause"
+                "suivant" -> "precedent"
+                "precedent" -> "suivant"
+                else -> return null
+            })
+            else -> return null
+        }
+        return Agent.faire(ctx, x.first, o)
+    }
+
+    /** Pose une question : l'action part seulement si la reponse est oui dans les 20 secondes. */
+    fun demander(q: String, nom: String, a: JSONObject): String {
+        enAttente = Pair(nom, a)
+        enAttenteT = System.currentTimeMillis()
+        return q
+    }
+
+    private val REFAIRE = setOf(
+        "refais ca", "refais le", "refais pareil", "recommence", "encore", "encore une fois",
+        "pareil", "une autre fois", "remets ca", "fais le encore", "fais encore"
+    )
+    private val PAS_REFAIRE = setOf(
+        "appeler", "confirmer_appel", "annuler_appel", "retenir", "oublier", "eteindre_astra",
+        "effacer_dernier_message", "envoyer_sms", "envoyer_whatsapp", "envoyer_message",
+        "partager_photo", "mettre_en_pause", "demander_chatgpt", "demander_claude"
+    )
+    @Volatile private var dernier: Pair<String, JSONObject>? = null
+    @Volatile private var dernierT = 0L
+
+    /** Appele par Agent.faire : retient la derniere action pour "refais ca". */
+    fun noter(nom: String, a: JSONObject) {
+        if (nom in SOCIAL_CTX) { dernierSocial = Pair(nom, JSONObject(a.toString())); dernierSocialT = System.currentTimeMillis() }
+        if (nom in PAS_REFAIRE) return
+        dernier = Pair(nom, JSONObject(a.toString()))
+        dernierT = System.currentTimeMillis()
+    }
+
+    private fun refaire(ctx: Context): String? {
+        val x = dernier ?: return null
+        if (System.currentTimeMillis() - dernierT > 300000L) return null
+        return Agent.faire(ctx, x.first, JSONObject(x.second.toString()))
+    }
+
+
+    @Volatile private var enAttente: Pair<String, JSONObject>? = null
+    @Volatile private var enAttenteT = 0L
+
+    private fun brutDe(texte: String): List<String> {
+        val s = Normalizer.normalize(texte.lowercase(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
+        return s.split(" ").filter { it.isNotEmpty() }
+    }
+
+    /** Niveau moyen : une question courte, l'action part seulement si tu dis oui. */
+    private fun moyen(t: List<String>): String? {
+        val j = t.joinToString(" ")
+        var q: String? = null
+        var x: Pair<String, JSONObject>? = null
+        val app = ALIAS_APPLI[t.joinToString("")]
+        if (t.size <= 2 && app != null) {
+            q = "Tu veux que j'ouvre " + app + " ?"
+            x = Pair("ouvrir_appli", JSONObject().put("nom", app))
+        } else if (j == "plus fort" || j == "encore plus fort") {
+            q = "Tu veux que je monte le volume ?"
+            x = Pair("volume_reglage", JSONObject().put("action", "monter").put("flux", "musique"))
+        } else if (j == "moins fort" || j == "trop fort") {
+            q = "Tu veux que je baisse le volume ?"
+            x = Pair("volume_reglage", JSONObject().put("action", "baisser").put("flux", "musique"))
+        } else if (j == "trop sombre") {
+            q = "Tu veux que j'augmente la luminosité ?"
+            x = Pair("luminosite", JSONObject().put("action", "plus"))
+        } else if (j == "trop lumineux" || j == "trop clair") {
+            q = "Tu veux que je baisse la luminosité ?"
+            x = Pair("luminosite", JSONObject().put("action", "moins"))
+        }
+        if (q == null || x == null) return null
+        enAttente = x
+        enAttenteT = System.currentTimeMillis()
+        return q
+    }
+
+    /** Retourne la phrase à dire, ou null si ce n'est pas pour moi. */
+    fun traiter(ctx: Context, texte: String): String? {
+        PhrasesRatees.oublier()
+        val b0 = brutDe(texte)
+        if (b0.any { it.startsWith("phrase") } && b0.any { it.startsWith("rat") } &&
+            b0.any { it in setOf("envoie", "donne", "montre", "copie", "exporte", "liste") })
+            return PhrasesRatees.exporter(ctx)
+        val att = enAttente
+        if (att != null) {
+            enAttente = null
+            if (System.currentTimeMillis() - enAttenteT < 20000L) {
+                val b = brutDe(texte)
+                if (b.isNotEmpty() && b[0] in setOf("oui", "ouais", "ok", "yes", "yep", "d", "vas", "go", "confirme"))
+                    return Agent.faire(ctx, att.first, att.second)
+                if (b.isNotEmpty() && b[0] in setOf("non", "nan", "nope", "annule", "laisse"))
+                    return "D'accord, j'annule."
+            }
+        }
+        Raison.suite(ctx, texte)?.let { return it }
+        Lexique.enseigner(ctx, texte)?.let { return it }
+        val texteA = Lexique.appliquer(ctx, texte)
+        Lexique.noterDit(tokens(texte))
+        val t = Causerie.reecrire(tokens(texteA))
+        if (t.isEmpty() || t.size > 30) return null
+        Lexique.composer(ctx, t)?.let { return it }
+        Lexique.relatif(ctx, t)?.let { return it }
+        if (t.joinToString(" ") in ANNULE_W) inverser(ctx)?.let { return it }
+        if (Lexique.estEncore(t) && Causerie.quand() > dernierT) Causerie.encore()?.let { return it }
+        ajuster(ctx, t)?.let { return it }
+        pareilPour(ctx, t)?.let { return it }
+        if (t.joinToString(" ") in REFAIRE) return refaire(ctx)
+        val choix = social(ctx, texteA, t) ?: decider(ctx, t) ?: return (moyen(t) ?: Raison.deviner(ctx, t) ?: Causerie.parler(ctx, texte, t) ?: Lexique.dialogue(ctx, texte, t) ?: Raison.calculer(ctx, texte) ?: Raison.completer(ctx, texte, t))
+        if (interdit(ctx, Normaliser.nettoyer(texte), choix.first)) return null
+        val rep = Agent.faire(ctx, choix.first, choix.second)
+        if (choix.first == "appeler" && rep.contains("Dis oui pour confirmer")) Direct.attendreOui()
+        return rep
+    }
+
+    /** Appelé quand l'IA a réussi : le vocabulaire de la phrase est retenu pour cet outil. */
+    fun apprendre(ctx: Context, texte: String, outil: String) {
+        if (outil !in BASE.keys) return
+        val j = charger(ctx)
+        val o = j.optJSONObject(outil) ?: JSONObject()
+        for (w in tokens(texte)) {
+            if (w.length < 4 || w in STOP || w in (BASE[outil] ?: emptySet())) continue
+            o.put(w, o.optInt(w) + 1)
+        }
+        j.put(outil, o)
+        try { File(ctx.filesDir, "moi.json").writeText(j.toString()) } catch (e: Exception) { }
+    }
+}
+
+=== app/src/main/java/com/xillyam/astra/Accent.kt ===
+package com.xillyam.astra
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+
+// Correction des mots mal prononces (accent malgache), AVANT l'IA.
+//  1. chercher()    : compare ce que Vosk a entendu (phrase + alternatives) aux phrases de Appris, mot a mot et par sons.
+//  2. substituer()  : « non, j'ai dit ... » ou « oui » a un « Tu veux dire ? » -> memorise (entendu -> voulu) dans accent.json.
+//  3. decision      : tres proche + outil sans risque = execute ; moyennement proche = « Tu veux dire ... ? » + « oui » ;
+//                     sinon rien (l'IA recoit les phrases proches en indice, voir indice()).
+//  4. Envois / appels / partages : jamais d'execution directe. Apres « oui », ils repassent par Appris (relecture + confirmation).
+// Banc d'essai : en mode Banc.actif, rien n'est demande ni retenu ; une execution passe par Agent.faire (donc notee par le banc).
+object Accent {
+    // A calibrer avec le banc d'essai.
+    const val TRES = 0.90        // ressemblance mot a mot minimale pour executer sans demander
+    const val MOYEN = 0.74       // ressemblance minimale pour demander « Tu veux dire ... ? »
+    const val INDICE = 0.50      // ressemblance minimale pour glisser la phrase dans l'indice donne a l'IA
+    private const val PENALITE_ALT = 0.95   // une alternative Vosk vaut un peu moins que la 1re hypothese
+    private const val SON_PENALITE = 0.08   // la comparaison par sons ne suffit jamais a executer, seulement a demander
+
+    private val SANS_RISQUE = setOf(
+        "lampe", "heure_date", "batterie", "volume", "volume_reglage", "luminosite",
+        "musique_controle", "musique_jouer", "ouvrir_appli"
+    )
+    private val ENVOIS = setOf("envoyer_whatsapp", "envoyer_message", "envoyer_sms", "partager_photo")
+    private val OUI = setOf("oui", "ok", "vas y", "confirme", "d accord", "go", "yes")
+    private val NON = setOf("non", "annule", "laisse tomber", "pas maintenant")
+    private val DIT = Regex("^(?:non |mais non |pas ca )?(?:j ai dit|je disais|je voulais dire|j ai voulu dire)\\s+(.+)$")
+
+    private class Ex(val cle: String, val outil: String, val args: JSONObject)
+    private class Match(val cle: String, val outil: String, val args: JSONObject, val score: Double, val mot: Double)
+
+    private var exemples: List<Ex> = emptyList()
+    private var marque = -1L
+    private var corrCache: JSONObject? = null
+
+    // derniere phrase entendue (nettoyee), pour « non, j'ai dit ... »
+    @Volatile private var entendu: String? = null
+    @Volatile private var entenduT = 0L
+    // question « Tu veux dire ... ? » en attente d'un « oui »
+    @Volatile private var attCle: String? = null
+    @Volatile private var attEntendu: String? = null
+    @Volatile private var attT = 0L
+    // phrase refusee par « non » : on ne la repropose pas pendant 2 minutes
+    private val refus = HashMap<String, Long>()
+    // phrases proches de la derniere phrase entendue (indice pour l'IA, apprentissage apres succes de l'IA)
+    @Volatile private var indices: List<Match> = emptyList()
+    @Volatile private var indicesCle = ""
+    @Volatile private var indicesT = 0L
+
+    // ---------- fichiers ----------
+
+    private fun lireJson(f: File): JSONObject = try {
+        if (f.exists()) JSONObject(f.readText()) else JSONObject()
+    } catch (e: Exception) { JSONObject() }
+
+    private fun corrections(ctx: Context): JSONObject {
+        corrCache?.let { return it }
+        val j = lireJson(File(ctx.filesDir, "accent.json"))
+        corrCache = j
+        return j
+    }
+
+    private fun memoriser(ctx: Context, entendu: String, voulu: String) {
+        if (Banc.actif) return
+        if (entendu == voulu || entendu.length < 3 || voulu.length < 4 || voulu.length > 120) return
+        val j = corrections(ctx)
+        if (!j.has(entendu) && j.length() >= 300) return
+        if (j.optString(entendu) == voulu) return
+        j.put(entendu, voulu)
+        try { File(ctx.filesDir, "accent.json").writeText(j.toString()) } catch (e: Exception) { }
+        Journal.ajouter("[accent] retenu : " + entendu + " -> " + voulu)
+    }
+
+    private fun charger(ctx: Context) {
+        val f = File(ctx.filesDir, "appris.json")
+        val m = if (f.exists()) f.lastModified() + f.length() else 0L
+        if (m == marque) return
+        val l = ArrayList<Ex>()
+        try {
+            if (f.exists()) {
+                val j = JSONObject(f.readText())
+                val ks = j.keys()
+                while (ks.hasNext()) {
+                    val k = ks.next()
+                    val o = j.optJSONObject(k) ?: continue
+                    val outil = o.optString("outil")
+                    if (outil.isEmpty() || k.length < 4) continue
+                    l.add(Ex(k, outil, JSONObject(o.optJSONObject("args")?.toString() ?: "{}")))
+                }
+            }
+        } catch (e: Exception) { }
+        exemples = l
+        marque = m
+    }
+
+    // ---------- ressemblance ----------
+
+    // Rapproche les sons qu'un locuteur malgache confond souvent : nasales, b/p, d/t, g/k, v/f, ou/o/u...
+    private fun plier(c: String): String {
+        val sb = StringBuilder()
+        for (ch in c) {
+            sb.append(
+                when (ch) {
+                    '1', '2', '3' -> 'N'
+                    'b' -> 'p'
+                    'd' -> 't'
+                    'g' -> 'k'
+                    'v' -> 'f'
+                    'z' -> 's'
+                    'j' -> '5'
+                    'u', 'w' -> 'o'
+                    'y' -> 'i'
+                    else -> ch
+                }
+            )
+        }
+        return sb.toString()
+    }
+
+    private fun lev(a: String, b: String): Int {
+        val d = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = d[0]
+            d[0] = i
+            for (j in 1..b.length) {
+                val tmp = d[j]
+                d[j] = minOf(d[j] + 1, d[j - 1] + 1, prev + (if (a[i - 1] == b[j - 1]) 0 else 1))
+                prev = tmp
+            }
+        }
+        return d[b.length]
+    }
+
+    // Cout de remplacement d'un mot par un autre : 0 = identique, 1 = sans rapport.
+    private fun coutMot(a: String, b: String): Double {
+        if (a == b) return 0.0
+        val ca = Phonetique.cle(a)
+        val cb = Phonetique.cle(b)
+        if (ca.isNotEmpty() && ca == cb) return 0.1
+        val fa = plier(ca)
+        val fb = plier(cb)
+        if (fa.isNotEmpty() && fa == fb) return 0.25
+        val mx = maxOf(fa.length, fb.length)
+        if (mx <= 2) return 1.0
+        return minOf(1.0, lev(fa, fb).toDouble() / mx)
+    }
+
+    // Retourne (ressemblance mot a mot, ressemblance par sons sur la phrase entiere).
+    private fun similitude(a: String, b: String): Pair<Double, Double> {
+        if (a == b) return Pair(1.0, 1.0)
+        val x = a.split(" ").filter { it.isNotEmpty() }
+        val y = b.split(" ").filter { it.isNotEmpty() }
+        if (x.isEmpty() || y.isEmpty()) return Pair(0.0, 0.0)
+        val n = x.size
+        val m = y.size
+        val d = Array(n + 1) { DoubleArray(m + 1) }
+        for (i in 0..n) d[i][0] = i.toDouble()
+        for (j in 0..m) d[0][j] = j.toDouble()
+        for (i in 1..n) for (j in 1..m) {
+            d[i][j] = minOf(d[i - 1][j] + 1.0, d[i][j - 1] + 1.0, d[i - 1][j - 1] + coutMot(x[i - 1], y[j - 1]))
+        }
+        val mot = 1.0 - d[n][m] / maxOf(n, m)
+        val sa = x.joinToString("") { plier(Phonetique.cle(it)) }
+        val sb = y.joinToString("") { plier(Phonetique.cle(it)) }
+        val mx = maxOf(sa.length, sb.length)
+        val son = if (mx == 0) 0.0 else 1.0 - lev(sa, sb).toDouble() / mx
+        return Pair(mot, son)
+    }
+
+    private fun memesArgs(a: JSONObject, b: JSONObject): Boolean {
+        if (a.length() != b.length()) return false
+        val ks = a.keys()
+        while (ks.hasNext()) {
+            val k = ks.next()
+            if (!b.has(k) || a.opt(k).toString() != b.opt(k).toString()) return false
+        }
+        return true
+    }
+
+    // ---------- appels depuis Agent.executer ----------
+
+    // Juste apres Texte.propre : applique une correction deja retenue, ou retient « non, j'ai dit ... ».
+    fun substituer(ctx: Context, texte: String): String {
+        val cle = Normaliser.nettoyer(texte)
+        if (cle.isEmpty()) return texte
+        val now = System.currentTimeMillis()
+        val dit = DIT.find(cle)
+        if (dit != null) {
+            val voulu = dit.groupValues[1].trim()
+            val ent = entendu
+            if (ent != null && now - entenduT < 120000L && voulu.length in 4..120 && voulu != ent) {
+                memoriser(ctx, ent, voulu)
+                charger(ctx)
+                // phrase deja connue : on l'execute tout de suite, sans passer par l'IA
+                if (exemples.any { it.cle == voulu }) return voulu
+            }
+            return texte
+        }
+        if (cle in OUI || cle in NON) return texte
+        entendu = cle
+        entenduT = now
+        val v = corrections(ctx).optString(cle)
+        if (v.isNotEmpty() && v != cle) {
+            Journal.ajouter("[accent] " + cle + " -> " + v)
+            return v
+        }
+        return texte
+    }
+
+    // Reponse a une question « Tu veux dire ... ? » posee a la phrase precedente.
+    fun attente(ctx: Context, texte: String): String? {
+        val k = attCle ?: return null
+        val ent = attEntendu ?: ""
+        val frais = System.currentTimeMillis() - attT < 20000L
+        attCle = null
+        attEntendu = null
+        if (!frais) return null
+        val cle = Normaliser.nettoyer(texte)
+        if (cle in OUI) {
+            memoriser(ctx, ent, k)
+            return lancer(ctx, k)
+        }
+        if (cle in NON) {
+            if (ent.isNotEmpty()) refus[ent] = System.currentTimeMillis()
+            return "D'accord. Si tu voulais autre chose, dis « j'ai dit » puis la phrase, et je la retiendrai."
+        }
+        return null
+    }
+
+    // Apres l'echec de Appris (phrase pas exactement connue), avant Moi / Classifieur / IA.
+    fun chercher(ctx: Context, texte: String): String? {
+        indices = emptyList()
+        val cle = Normaliser.nettoyer(texte)
+        if (cle.length < 4 || cle.split(" ").size > 12) return null
+        val now = System.currentTimeMillis()
+        if (now - (refus[cle] ?: 0L) < 120000L) return null
+        charger(ctx)
+        if (exemples.isEmpty()) return null
+        // la phrase entendue + les 2 autres alternatives de Vosk (inutiles pendant le banc : elles seraient perimees)
+        val cands = ArrayList<Pair<String, Double>>()
+        cands.add(Pair(cle, 1.0))
+        if (!Banc.actif && now - Agent.altT < 30000L) {
+            for (a in Agent.alt) {
+                val c = Normaliser.nettoyer(a)
+                if (c.length >= 4 && cands.none { it.first == c }) cands.add(Pair(c, PENALITE_ALT))
+            }
+        }
+        val tops = ArrayList<Match>()
+        for (e in exemples) {
+            var best = 0.0
+            var bestMot = 0.0
+            for ((c, f) in cands) {
+                val (mot, son) = similitude(c, e.cle)
+                val s = maxOf(mot, son - SON_PENALITE) * f
+                if (s > best) { best = s; bestMot = mot * f }
+            }
+            if (best >= INDICE) tops.add(Match(e.cle, e.outil, e.args, best, bestMot))
+        }
+        tops.sortByDescending { it.score }
+        val garde = tops.take(3)
+        indices = garde
+        indicesCle = cle
+        indicesT = now
+        val m = garde.firstOrNull() ?: return null
+        if (m.mot >= TRES && m.outil in SANS_RISQUE) {
+            Journal.ajouter("[accent] " + cle + " ~ " + m.cle + " -> " + m.outil + " (" + (Math.round(m.score * 100) / 100.0) + ")")
+            return Agent.faire(ctx, m.outil, JSONObject(m.args.toString()))
+        }
+        if (m.score >= MOYEN) {
+            if (Banc.actif) return null
+            attCle = m.cle
+            attEntendu = cle
+            attT = now
+            return "Tu veux dire « " + m.cle + " » ? Dis oui pour confirmer."
+        }
+        return null
+    }
+
+    // Execute la phrase confirmee. Les envois repassent par Appris : relecture a voix haute + nouveau « oui ».
+    private fun lancer(ctx: Context, cle: String): String {
+        charger(ctx)
+        val e = exemples.firstOrNull { it.cle == cle } ?: return "Je ne retrouve plus cette phrase."
+        if (e.outil in ENVOIS || e.outil !in SANS_RISQUE) {
+            val r = Appris.chercher(ctx, cle)
+            if (r != null) return r
+            if (e.outil in ENVOIS) return "Je n'ai pas pu préparer cet envoi."
+        }
+        return Agent.faire(ctx, e.outil, JSONObject(e.args.toString()))
+    }
+
+    // Texte ajoute au message de l'IA : les phrases apprises proches de ce que Vosk a entendu.
+    fun indice(): String {
+        val l = indices
+        if (l.isEmpty() || System.currentTimeMillis() - indicesT > 30000L) return ""
+        return " (L'utilisateur a un accent malgache : des mots peuvent etre mal entendus. Phrases apprises proches : " +
+            l.joinToString(" ; ") { "« " + it.cle + " » -> " + it.outil } +
+            ". Si c'est l'une d'elles, utilise le meme outil.)"
+    }
+
+    // Apres une action reussie de l'IA : si elle a fait la meme chose qu'une phrase apprise proche, on retient la correction.
+    fun apres(ctx: Context, texte: String, outil: String, args: JSONObject) {
+        if (Banc.actif) return
+        val cle = Normaliser.nettoyer(texte)
+        if (cle != indicesCle || System.currentTimeMillis() - indicesT > 60000L) return
+        for (m in indices) {
+            if (m.cle != cle && m.outil == outil && memesArgs(m.args, args)) {
+                memoriser(ctx, cle, m.cle)
+                return
+            }
+        }
+    }
+}
+
+=== app/src/main/java/com/xillyam/astra/Appris.kt ===
+package com.xillyam.astra
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+
+// Memoire des phrases : phrase nettoyee -> outil + parametres, apprise quand l'IA l'a deja traitee avec succes.
+object Appris {
+    // Appris et rejoues directement.
+    private val SURS = setOf(
+        "lampe", "minuteur", "alarme", "heure_date", "batterie", "volume", "volume_reglage", "luminosite",
+        "wifi_bluetooth", "capture_ecran", "prendre_photo", "prendre_video", "musique_controle", "musique_jouer",
+        "ouvrir_appli", "recherche_web", "transparence_fenetres", "fenetres_taille", "scanner_camera",
+        // appel (garde sa confirmation habituelle), questions, memoire, lecture
+        "appeler", "demander_chatgpt", "demander_claude", "etat_claude", "retenir", "lire_messages",
+        "montrer_photos", "fermer_photos", "vues_statut_whatsapp"
+    )
+    // Appris, mais relus a voix haute : Astra attend « oui » avant d'envoyer.
+    private val ENVOIS = setOf("envoyer_whatsapp", "envoyer_message", "envoyer_sms", "partager_photo")
+
+    private val OUI = setOf("oui", "ok", "vas y", "confirme", "d accord", "go", "envoie", "yes")
+    private val NON = setOf("non", "annule", "laisse tomber", "pas maintenant")
+    private val ANNULER = setOf(
+        "ce n est pas ca", "c est pas ca", "pas ca", "non pas ca", "ce n est pas ce que j ai dit", "oublie ca", "oublie cette regle"
+    )
+    private val TOUT = setOf(
+        "oublie tout ce que tu as appris", "efface ce que tu as appris", "efface tout ce que tu as appris", "reinitialise ton apprentissage"
+    )
+
+    // ERREURS : phrases où Astra s'est trompée. On ne les réapprend plus avec le même outil.
+    private val ANNULER_RX = Regex("^(pas ca|ce n est pas|c est pas|tu t es trompe|c est faux|mauvais)")
+    private val CORRECTION = Regex("^(non$|non |pas ca|ce n est pas|c est pas|tu t es trompe|tu te trompes|mauvais|c est faux|j ai pas dit|je n ai pas dit|j ai jamais dit|pas du tout|c etait pas)")
+    private var derIA: String? = null
+    private var derIAT = 0L
+    private var derIAOutil: String? = null
+    private var corrigerCle: String? = null
+    private var corrigerT = 0L
+    private var cacheErr: JSONObject? = null
+
+    private fun erreurs(ctx: Context): JSONObject {
+        cacheErr?.let { return it }
+        val j = try {
+            val f = File(ctx.filesDir, "erreurs.json")
+            if (f.exists()) JSONObject(f.readText()) else JSONObject()
+        } catch (e: Exception) { JSONObject() }
+        cacheErr = j
+        return j
+    }
+
+    private fun noterErreur(ctx: Context, cle: String, outil: String) {
+        if (cle.length < 3) return
+        val j = erreurs(ctx)
+        j.put(cle, if (outil.isEmpty()) "*" else outil)
+        try { File(ctx.filesDir, "erreurs.json").writeText(j.toString()) } catch (e: Exception) { }
+        Journal.ajouter("[erreur retenue] " + cle)
+    }
+
+    private var dernierCle: String? = null
+    private var dernierT = 0L
+    private var contexte: Context? = null
+    private var cache: JSONObject? = null
+    private var attOutil: String? = null
+    private var attArgs: JSONObject? = null
+    private var attT = 0L
+
+    private fun fichier(ctx: Context) = File(ctx.filesDir, "appris.json")
+
+    private fun charger(ctx: Context): JSONObject {
+        cache?.let { return it }
+        val j = try {
+            val f = fichier(ctx)
+            if (f.exists()) JSONObject(f.readText()) else JSONObject()
+        } catch (e: Exception) { JSONObject() }
+        cache = j
+        return j
+    }
+
+    private fun sauver(ctx: Context, j: JSONObject) {
+        try { fichier(ctx).writeText(j.toString()) } catch (e: Exception) { }
+    }
+
+    private fun faut_confirmer(outil: String, args: JSONObject): Boolean = when (outil) {
+        "envoyer_whatsapp", "envoyer_message", "envoyer_sms" -> args.optString("message").isNotBlank()
+        "partager_photo" -> args.optString("contact").isNotBlank() && args.optString("appli").isNotBlank()
+        else -> false
+    }
+
+    private fun question(outil: String, args: JSONObject): String {
+        val c = args.optString("contact")
+        val m = args.optString("message")
+        return when (outil) {
+            "envoyer_whatsapp" -> "J'envoie « " + m + " » à " + c + " sur WhatsApp. Dis oui pour confirmer."
+            "envoyer_message" -> "J'envoie « " + m + " » à " + c + " sur Messenger. Dis oui pour confirmer."
+            "envoyer_sms" -> "J'envoie « " + m + " » à " + c + " par SMS. Dis oui pour confirmer."
+            else -> "J'envoie la photo à " + c + " sur " + args.optString("appli") + ". Dis oui pour confirmer."
+        }
+    }
+
+    // Prepare un envoi : Astra le relit et attend « oui » (gere par chercher).
+    fun confirmer(outil: String, args: JSONObject): String {
+        attOutil = outil
+        attArgs = args
+        attT = System.currentTimeMillis()
+        return question(outil, args)
+    }
+
+    // Appele avant l'IA : retourne la reponse si la phrase est connue, null sinon.
+    fun chercher(ctx: Context, texte: String): String? {
+        contexte = ctx.applicationContext
+        val cle = Normaliser.nettoyer(texte)
+        val now = System.currentTimeMillis()
+        val ao = attOutil
+        if (ao != null) {
+            val aa = attArgs ?: JSONObject()
+            val frais = now - attT < 20000L
+            attOutil = null
+            attArgs = null
+            if (frais) {
+                if (cle in OUI) return Agent.faire(ctx, ao, aa)
+                if (cle in NON) return "D'accord, j'annule."
+            }
+        }
+        if (cle.isEmpty()) return null
+        val j = charger(ctx)
+        val recent = dernierCle != null && now - dernierT < 120000L
+        if (cle in TOUT) {
+            val vide = JSONObject()
+            cache = vide
+            sauver(ctx, vide)
+            Gabarits.vider(ctx)
+            dernierCle = null
+            return "J'ai tout oublié de ce que j'avais appris."
+        }
+        if ((cle in ANNULER || ANNULER_RX.containsMatchIn(cle)) && recent) {
+            val c = dernierCle!!
+            noterErreur(ctx, c, j.optJSONObject(c)?.optString("outil") ?: "")
+            if (c.startsWith("gabarit:")) {
+                Gabarits.oublier(ctx, c.removePrefix("gabarit:"))
+            } else {
+                j.remove(c)
+                sauver(ctx, j)
+            }
+            dernierCle = null
+            return "D'accord, j'oublie cette règle. Dis-moi ce que tu voulais."
+        }
+        // Correction juste après une action de l'IA : on retient l'erreur, l'IA refait avec la correction.
+        val dIA = derIA
+        if (CORRECTION.containsMatchIn(cle) && dIA != null && now - derIAT < 120000L) {
+            noterErreur(ctx, dIA, derIAOutil ?: "")
+            corrigerCle = dIA
+            corrigerT = now
+            derIA = null
+        }
+        val e = j.optJSONObject(cle)
+        val outil: String
+        val args: JSONObject
+        if (e != null) {
+            dernierCle = cle
+            dernierT = now
+            outil = e.optString("outil")
+            args = e.optJSONObject("args") ?: JSONObject()
+        } else {
+            val g = Gabarits.trouver(ctx, texte) ?: return null
+            dernierCle = "gabarit:" + g.id
+            dernierT = now
+            outil = g.outil
+            args = g.args
+        }
+        if (outil in ENVOIS && faut_confirmer(outil, args)) {
+            attOutil = outil
+            attArgs = args
+            attT = now
+            return question(outil, args)
+        }
+        return Agent.faire(ctx, outil, args)
+    }
+
+    // Appele apres une action reussie de l'IA (un seul outil).
+    fun apprendre(texte: String, outil: String, args: JSONObject, resultat: String) {
+        val ctx = contexte ?: return
+        val cleN = Normaliser.nettoyer(texte)
+        val interdit = erreurs(ctx).optString(cleN)
+        if (interdit.isNotEmpty() && (interdit == outil || interdit == "*")) { derIA = null; return }
+        derIA = cleN
+        derIAOutil = outil
+        try { Moi.apprendre(ctx, cleN, outil) } catch (e: Exception) { }
+        derIAT = System.currentTimeMillis()
+        val ck = corrigerCle
+        if (ck != null && System.currentTimeMillis() - corrigerT < 120000L) {
+            corrigerCle = null
+            if (outil in SURS && outil != "recherche_web" && outil != "appeler" &&
+                !Regex("\\d").containsMatchIn(ck) && ck.length in 4..120) {
+                val j2 = charger(ctx)
+                if (!j2.has(ck)) {
+                    j2.put(ck, JSONObject().put("outil", outil).put("args", JSONObject(args.toString())))
+                    sauver(ctx, j2)
+                    Journal.ajouter("[appris] correction retenue : " + ck + " -> " + outil)
+                }
+            }
+        }
+        if (outil !in SURS && outil !in ENVOIS) return
+        // PRUDENT : on n'apprend pas les actions risquées ni les phrases douteuses.
+        if (outil == "recherche_web" || outil == "appeler") return
+        if (Regex("\\d").containsMatchIn(texte)) return
+        if (Regex("\\b(non|pas ca|pas ça|je voulais dire|laisse tomber)\\b", RegexOption.IGNORE_CASE).containsMatchIn(texte)) return
+        if (outil in ENVOIS) {
+            val r = resultat.lowercase()
+            if (outil == "partager_photo") {
+                if (args.optBoolean("discussion_actuelle", false) || args.optString("contact").isBlank() || args.optString("appli").isBlank()) return
+            } else if (!(r.contains("envoyé") && !r.contains(" pas "))) {
+                return
+            }
+        }
+        val cle = Normaliser.nettoyer(texte)
+        if (cle.length < 4 || cle.length > 120) return
+        val j = charger(ctx)
+        if (j.has(cle) || j.length() >= 500) return
+        j.put(cle, JSONObject().put("outil", outil).put("args", JSONObject(args.toString())))
+        sauver(ctx, j)
+        dernierCle = cle
+        dernierT = System.currentTimeMillis()
+        Journal.ajouter("[appris] nouvelle règle : " + cle + " -> " + outil)
+        Gabarits.apprendre(ctx, texte, outil, args)
+    }
+}
+
+=== app/src/main/java/com/xillyam/astra/Messages.kt ===
+package com.xillyam.astra
+
+import android.content.Context
+import org.json.JSONObject
+
+// Ordres « ecris ... sur <appli> a <contact> » dans plusieurs ordres de mots, sans IA.
+object Messages {
+    private val OPT = RegexOption.IGNORE_CASE
+    private val appelDebut = Regex("^(?:astr|ostra|hastra|aster|estra|asra|ahstra|hastr)\\w*[ ,.!?:;]+", OPT)
+    private val politesse = Regex("^(?:(?:s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|peux-tu|peux tu|tu peux|pourrais-tu|pourrais tu|tu pourrais|je veux|je voudrais|j'aimerais|maintenant|ok|alors|bon|et)[ ,.!?:;]+)+", OPT)
+    private val interdits = Regex("\\b(photos?|images?|vid[eé]os?|fichiers?|documents?|statuts?|captures?|position|vocal|vocaux|audio)\\b", OPT)
+    private val verbe = Regex("^(?:envoie|envoyer|[eé]cris|[eé]crire)(?:-moi)?\\s+(?:(?:un|le|ce)\\s+)?(?:message|sms|texto|mot)?\\s*", OPT)
+    private val appli = Regex("\\b(?:sur|par|via|avec|en)\\s+(whatsapp|watsap|whatsap|ouatsap|whats app|what's app|messenger|messager|sms|texto)\\b", OPT)
+    private val commenceA = Regex("^[àa]\\s+(.+)$", setOf(OPT, RegexOption.DOT_MATCHES_ALL))
+    private val dernierA = Regex("^(.+)\\s[àa]\\s+(.+)$", setOf(OPT, RegexOption.DOT_MATCHES_ALL))
+    private val preMsg = Regex("^(?:que\\s+|qu'|pour dire\\s+|pour lui dire\\s+|lui dire\\s+|dire\\s+)", OPT)
+    private const val BORDS = " ,:;-\"«»"
+
+    private fun nom(x: String): String? {
+        val c = x.trim { it in BORDS }
+        if (c.isEmpty() || c.length > 40) return null
+        if (c.split(Regex("\\s+")).size > 3) return null
+        return c
+    }
+
+    private fun texteMsg(x: String): String? {
+        val t = preMsg.replace(x.trim { it in BORDS }, "").trim { it in BORDS }
+        if (t.isEmpty() || t.length > 300) return null
+        return t
+    }
+
+    fun traiter(ctx: Context, texte: String): String? {
+        var s = texte.replace('’', '\'').replace('‘', '\'').trim()
+        s = appelDebut.replace(s, "")
+        s = politesse.replace(s, "")
+        if (attContact.isNotEmpty() && System.currentTimeMillis() - attT < 30000L) {
+            val rep = Regex("^(?:sur |par |en |via )?(whatsapp|watsap|whatsap|ouatsap|whats app|what's app|messenger|messager|sms|texto)[ .!?]*$", OPT).find(s)
+            if (rep != null) {
+                val c = attContact
+                val mm = attMessage
+                attContact = ""
+                attMessage = ""
+                val outil = when (rep.groupValues[1].lowercase()) {
+                    "messenger", "messager" -> "envoyer_message"
+                    "sms", "texto" -> "envoyer_sms"
+                    else -> "envoyer_whatsapp"
+                }
+                return Appris.confirmer(outil, JSONObject().put("contact", c).put("message", mm))
+            }
+        }
+        if (interdits.containsMatchIn(s)) return null
+        val v = verbe.find(s) ?: return null
+        val r = s.substring(v.range.last + 1)
+        val trouves = appli.findAll(r).toList()
+        if (trouves.isEmpty()) return sansAppli(r)
+        if (trouves.size != 1) return null
+        val m = trouves[0]
+        val av = r.substring(0, m.range.first).trim()
+        val ap = r.substring(m.range.last + 1).trim()
+        val contact: String?
+        val message: String?
+        val aDebut = commenceA.find(av)
+        val aApres = commenceA.find(ap)
+        if (aDebut != null) {
+            // « a Maman sur WhatsApp : j'arrive »
+            if (ap.isBlank()) return null
+            contact = nom(aDebut.groupValues[1])
+            message = texteMsg(ap)
+        } else if (ap.isBlank()) {
+            // « j'arrive a Maman sur WhatsApp »
+            val d = dernierA.find(av) ?: return null
+            message = texteMsg(d.groupValues[1])
+            contact = nom(d.groupValues[2])
+        } else if (aApres != null && av.isNotBlank()) {
+            // « j'arrive sur WhatsApp a Maman »
+            message = texteMsg(av)
+            contact = nom(aApres.groupValues[1])
+        } else {
+            return null
+        }
+        if (contact == null || message == null) return null
+        val outil = when (m.groupValues[1].lowercase()) {
+            "messenger", "messager" -> "envoyer_message"
+            "sms", "texto" -> "envoyer_sms"
+            else -> "envoyer_whatsapp"
+        }
+        val args = JSONObject().put("contact", contact).put("message", message)
+        return Appris.confirmer(outil, args)
+    }
+
+    private var attContact = ""
+    private var attMessage = ""
+    private var attT = 0L
+
+    // « ecris a Maman que j'arrive » sans nom d'appli : on demande laquelle, puis on confirme.
+    private fun sansAppli(r: String): String? {
+        val x = Regex("^[àa]\\s+(.+?)\\s*(?::|\\bque\\b|\\bqu'|\\bpour dire\\b|\\blui dire\\b)\\s*(.+)$", setOf(OPT, RegexOption.DOT_MATCHES_ALL)).find(r.trim()) ?: return null
+        val contact = nom(x.groupValues[1]) ?: return null
+        val message = texteMsg(x.groupValues[2]) ?: return null
+        attContact = contact
+        attMessage = message
+        attT = System.currentTimeMillis()
+        return "Sur quelle appli : WhatsApp, Messenger ou SMS ?"
+    }
+}
+
+=== app/src/main/res/xml/astra_access.xml ===
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service android:canPerformGestures="true" xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="100"
+    android:packageNames="com.facebook.orca,com.facebook.mlite,com.openai.chatgpt,com.anthropic.claude,com.whatsapp,com.whatsapp.w4b,com.sec.android.app.camera,com.google.android.GoogleCamera,com.android.camera,com.android.camera2,com.huawei.camera,com.oplus.camera,com.oneplus.camera,com.motorola.camera3,com.sonyericsson.android.camera,com.asus.camera"
+    android:description="@string/astra_access_desc" />
+
+=== CONFIG ACCESSIBILITE ===
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service android:canPerformGestures="true" xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="100"
+    android:packageNames="com.facebook.orca,com.facebook.mlite,com.openai.chatgpt,com.anthropic.claude,com.whatsapp,com.whatsapp.w4b,com.sec.android.app.camera,com.google.android.GoogleCamera,com.android.camera,com.android.camera2,com.huawei.camera,com.oplus.camera,com.oneplus.camera,com.motorola.camera3,com.sonyericsson.android.camera,com.asus.camera"
+    android:description="@string/astra_access_desc" />

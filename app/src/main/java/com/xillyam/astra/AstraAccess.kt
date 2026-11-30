@@ -15,7 +15,8 @@ class AstraAccess : AccessibilityService() {
         @Volatile var instance: AstraAccess? = null
 
         fun norm(s: String): String =
-            Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
+            Normalizer.normalize(s.lowercase(), Normalizer.Form.NFKD)
+                .replace(Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2060\\uFEFF\\u00AD]"), "")
                 .replace(Regex("\\p{M}"), "")
                 .replace(Regex("[^a-z0-9 ]"), "")
                 .replace(Regex("\\s+"), " ").trim()
@@ -93,7 +94,8 @@ class AstraAccess : AccessibilityService() {
         l.startsWith("rechercher") || l.startsWith("search") || l.startsWith("recherche") ||
             l.startsWith("trouver") || l.startsWith("find") ||
             l.contains("rechercher ou") || l.contains("search or") || l.contains("search messenger") ||
-            l.contains("rechercher dans") || l.contains("rechercher des")
+            l.contains("rechercher dans") || l.contains("rechercher des") ||
+            l.replace(" ", "").let { it.contains("metaai") && (it.contains("recherch") || it.contains("search")) }
 
     private fun idRecherche(n: AccessibilityNodeInfo): Boolean = try {
         (n.viewIdResourceName ?: "").lowercase().contains("search")
@@ -110,7 +112,8 @@ class AstraAccess : AccessibilityService() {
         l.startsWith("demandez a meta ai") || l.startsWith("demander a meta ai") ||
             l.startsWith("ask meta ai") ||
             l.startsWith("search or ask") || l.startsWith("rechercher ou demander") || l.startsWith("demandez ou recherchez") ||
-            (l.contains("meta ai") && (l.contains("recherch") || l.contains("search")))
+            (l.contains("meta ai") && (l.contains("recherch") || l.contains("search"))) ||
+            l.replace(" ", "").let { it.contains("metaai") && (it.contains("recherch") || it.contains("search")) }
 
     private fun enMessenger(): Boolean {
         val pk = racine()?.packageName?.toString() ?: return false
@@ -165,6 +168,7 @@ class AstraAccess : AccessibilityService() {
         }
         if (b == null) {
             Journal.ajouter("[meta] champ introuvable")
+            debugMeta()
             return null
         }
         val ok = cliquer(b)
@@ -172,6 +176,16 @@ class AstraAccess : AccessibilityService() {
         val champ = attendre(6000) { parcourir(racine()) { saisie(it) || it.isEditable } }
         Journal.ajouter("[meta] clic=" + ok + " champ=" + (champ != null))
         return champ
+    }
+
+    private fun debugMeta() {
+        try {
+            val n = parcourir(racine()) { x -> libelle(x).lowercase().contains("meta") }
+            if (n == null) { Journal.ajouter("[meta-debug] aucun noeud meta"); return }
+            val t = libelle(n)
+            Journal.ajouter("[meta-debug] " + t.take(30).map { it.code.toString(16) }.joinToString(" ") +
+                " | norm=" + norm(t).take(40) + " | cls=" + n.className + " | edit=" + n.isEditable)
+        } catch (e: Exception) { Journal.erreur("meta-debug", e) }
     }
 
     private fun ouvrirRecherche(): AccessibilityNodeInfo? {
