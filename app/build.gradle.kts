@@ -18,8 +18,18 @@ android {
         applicationId = "com.xillyam.astra"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../astra.p12")
+            storeType = "pkcs12"
+            storePassword = "astra123"
+            keyAlias = "astra"
+            keyPassword = "astra123"
+        }
     }
 
     buildFeatures {
