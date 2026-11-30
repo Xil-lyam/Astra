@@ -37,6 +37,7 @@ class HudView(c: Context) : View(c) {
     private var derSec = 0L
     private var batterie = -1
     private var charge = false
+    private var tempBrute = -1
     private var reseau = "--"
     private var derInfo = 0L
     private var amp = 0.06f
@@ -81,6 +82,7 @@ class HudView(c: Context) : View(c) {
                 batterie = if (lv >= 0 && sc > 0) lv * 100 / sc else -1
                 val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                 charge = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                tempBrute = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
             }
         } catch (e: Exception) {
         }
@@ -196,6 +198,13 @@ class HudView(c: Context) : View(c) {
         cv.drawText("BAT " + (if (batterie >= 0) batterie.toString() + "%" else "--") + (if (charge) " +" else ""),
             W - 10f * d, 56f * d, hp)
         cv.drawText("NET " + reseau, W - 10f * d, 68f * d, hp)
+        if (tempBrute > 0) {
+            val deg = tempBrute / 10f
+            val xT = W - 10f * d - hp.measureText("NET " + reseau) - 10f * d
+            hp.color = if (deg >= 45f) Color.parseColor("#FF4D4D") else if (deg >= 40f) Color.parseColor("#FFB020") else cyan
+            cv.drawText("TEMP " + Math.round(deg) + "°C", xT, 68f * d, hp)
+            hp.color = bleu
+        }
 
         val enl = if (Cerveau.bloque && Cerveau.enPause() > 0) 3 else if (Cerveau.enPause() > 0) 2 else 1
         val colR = when (enl) { 0 -> Color.GRAY; 1 -> Color.parseColor("#3DDC84"); 2 -> Color.parseColor("#FFB020"); else -> Color.parseColor("#FF4D4D") }
