@@ -328,6 +328,10 @@ object EntrainementFenetre {
                     }
                     ui.post {
                         android.widget.Toast.makeText(c, "Ajouté : " + ok + ", ignoré : " + ign, android.widget.Toast.LENGTH_LONG).show()
+                        if (ok > 0) { // LANCER_APRES_AJOUT
+                            val rep = try { Entrainement.lancerMaintenant(c) } catch (ex: Exception) { "" }
+                            if (rep.isNotEmpty()) android.widget.Toast.makeText(c, rep, android.widget.Toast.LENGTH_SHORT).show()
+                        }
                         maj()
                     }
                 }.start()
