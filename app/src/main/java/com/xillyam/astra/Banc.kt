@@ -18,12 +18,14 @@ import java.util.Locale
 object Banc {
     @Volatile var actif = false
     @Volatile private var outils = ArrayList<String>()
-    private val RX = Regex("\\b(banc|banque|bank) (d|de) essais?\\b|\\btest des phrases\\b|\\bbanc de test\\b")
+    private val RX = Regex("\\b(banc|banque|bank) (d|de) essais?\\b|\\btest des phrases\\b|\\bbanc de test\\b|\\b(lance|lances|lancent|prepare|garde|copie) (le |la )?(bon|banc) (deces|dechets?|dessais?)\\b")
     private val PREP = Regex("\\b(prepare|preparer|cree|creer|construis|fabrique|genere)\\b")
     private val REF = Regex("\\b(reference|garde|gardes)\\b")
     private val COPIE = Regex("\\b(copie|copier|exporte|exporter)\\b")
 
     fun noter(outil: String) { if (actif) outils.add(outil) }
+
+    fun reconnu(t: String): Boolean = !actif && RX.containsMatchIn(Texte.base(t))
 
     private fun dossier(ctx: Context): File = ctx.getExternalFilesDir(null) ?: ctx.filesDir
 
