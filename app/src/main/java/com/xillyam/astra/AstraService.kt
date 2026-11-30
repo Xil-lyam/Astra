@@ -61,6 +61,20 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         }
         return false
     }
+    // Vrai si ce court texte est dit par Astra elle-meme (mot d'arret entendu dans sa propre voix).
+    private fun motDansMaVoix(texte: String): Boolean {
+        val m = Texte.base(texte).split(" ").filter { it.length >= 2 }
+        if (m.isEmpty()) return false
+        val maintenant = System.currentTimeMillis()
+        synchronized(dites) {
+            for ((t, p) in dites) {
+                if (maintenant - t > 25000L) continue
+                val a = Texte.base(p).split(" ").toSet()
+                if (m.all { it in a }) return true
+            }
+        }
+        return false
+    }
     private var tts: TextToSpeech? = null
     private var ttsPret = false
     private var wake: PowerManager.WakeLock? = null
@@ -232,7 +246,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                             try {
                                 val t = (Local.texte(d) ?: transcrire(d)).lowercase(Locale.FRENCH)
                                 val nbMots = t.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
-                                if (Regex("arr[eê]te|tais-toi|tais toi|silence|chut|stop|ça suffit|ca suffit").containsMatchIn(t) && (APPEL.containsMatchIn(t) || nbMots <= 5)) {
+                                if (Regex("arr[eê]te|tais-toi|tais toi|silence|chut|stop|ça suffit|ca suffit").containsMatchIn(t) && (APPEL.containsMatchIn(t) || nbMots <= 5) && !motDansMaVoix(t)) {
                                     tts?.stop()
                                     finirParole()
                                     dernier = System.currentTimeMillis()
@@ -248,7 +262,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                     coupe.reset()
                     coupeSilence = 0
                 }
-                if (parle || maintenant - finParle < 1800) {
+                if (parle || maintenant - finParle < 2200) {
                     pcm.reset()
                     enParole = false
                     silence = 0
