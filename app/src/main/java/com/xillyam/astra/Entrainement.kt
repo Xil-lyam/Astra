@@ -183,6 +183,7 @@ object EntrainementStats {
 object Entrainement {
     private const val TAILLE_LOT = 8
     private const val PAS_CHECKPOINT = 25
+    private const val MAX_MORCEAUX = 4
 
     private val verrou = AtomicBoolean(false)
     private var modele: Transformer? = null
@@ -218,6 +219,14 @@ object Entrainement {
         return Batterie(pct, branche, temp)
     }
 
+    /** Charge du processeur (/proc/loadavg) : au-dessus de 1,5 fois le nombre de coeurs, on laisse la place au reste. */
+    private fun processeurSature(): Boolean {
+        return try {
+            val l1 = File("/proc/loadavg").readText().trim().split(" ")[0].toFloat()
+            l1 > Runtime.getRuntime().availableProcessors() * 1.5f
+        } catch (e: Exception) { false }
+    }
+
     /** Raison de la pause, ou null si on peut s'entrainer. */
     private fun raisonPause(ctx: Context, enSession: Boolean, forcer: Boolean): String? {
         if (enPause(ctx)) return "pause manuelle"
@@ -240,6 +249,7 @@ object Entrainement {
             am.getMemoryInfo(mi)
             if (mi.lowMemory || mi.availMem < 200L * 1024L * 1024L) return "mémoire faible"
         } catch (e: Exception) { }
+        if (!forcer && processeurSature()) return "processeur très sollicité"
         if (!forcer && System.currentTimeMillis() - derniereActivite < 15000L) return "Astra est utilisé"
         return null
     }
@@ -329,6 +339,25 @@ object Entrainement {
 
     // ---------- une session ----------
 
+    /** Texte long : decoupe en morceaux de T-1 octets (MAX_MORCEAUX au plus) au lieu de perdre la fin. */
+    private fun sequences(texte: String, m: Transformer): List<TfSequence> {
+        val octets = texte.toByteArray(Charsets.UTF_8)
+        val taille = m.T - 1
+        if (octets.size <= taille) return listOf(sequence(texte, m))
+        val res = ArrayList<TfSequence>()
+        var i = 0
+        while (i < octets.size && res.size < MAX_MORCEAUX) {
+            val n = minOf(taille, octets.size - i)
+            val tout = IntArray(n + 2)
+            tout[0] = m.BOS
+            for (k in 0 until n) tout[k + 1] = octets[i + k].toInt() and 0xFF
+            tout[n + 1] = if (i + n < octets.size) (octets[i + n].toInt() and 0xFF) else m.BOS
+            res.add(TfSequence(tout.copyOfRange(0, n + 1), tout.copyOfRange(1, n + 2)))
+            i += n
+        }
+        return res
+    }
+
     private fun sequence(texte: String, m: Transformer): TfSequence {
         val octets = texte.toByteArray(Charsets.UTF_8)
         val n = minOf(octets.size, m.T - 1)
@@ -366,7 +395,7 @@ object Entrainement {
                 if (pause != null) { raison = "pause : " + pause; code = "pause"; etat = "En pause : " + pause; break }
                 val lot = Corpus.prochainLot(ctx, TAILLE_LOT)
                 if (lot.isEmpty()) { raison = "tout est appris"; code = "fini"; break }
-                val seqs = lot.map { sequence(it.texte, a) }
+                val seqs = lot.flatMap { sequences(it.texte, a) }
                 val t1 = System.nanoTime()
                 val perte = a.pas(seqs)
                 if (perte.isNaN() || perte.isInfinite()) {
