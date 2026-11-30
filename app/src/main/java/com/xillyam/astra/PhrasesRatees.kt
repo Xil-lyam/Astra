@@ -57,6 +57,7 @@ object PhrasesRatees {
     }
 
     fun noter(ctx: android.content.Context, texte: String, raison: String) {
+        if (Banc.actif) return
         if (raison == "ia") { derniere = texte; derniereT = System.currentTimeMillis() }
         try {
             val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir

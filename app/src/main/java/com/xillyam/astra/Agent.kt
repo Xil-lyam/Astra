@@ -260,6 +260,7 @@ object Agent {
         else "${s / 60} minutes ${s % 60} secondes"
 
     fun faire(ctx: Context, nom: String, a: JSONObject): String {
+        if (Banc.actif) { Banc.noter(nom); return "[banc] " + nom }
         Moi.noter(nom, a)
         PhrasesRatees.suite(ctx, nom)
         when (nom) {
@@ -362,19 +363,20 @@ object Agent {
     const val PAS_LOCAL = "@@pas_local@@"
 
     fun executer(ctx: Context, cle: String, texte0: String, localSeul0: Boolean = false): String {
-        Mode.commande(ctx, texte0)?.let { return it }
+        Banc.commande(ctx, texte0)?.let { return it }
+        if (!Banc.actif) Mode.commande(ctx, texte0)?.let { return it }
         val localSeul = localSeul0 || Mode.eco(ctx)
         if (!localSeul) Interprete.traiter(cle, texte0)?.let { return it }
         // Raccourcis vocaux (« quand je dis X c'est Y ») : appris ici, appliques avant toutes les regles.
         val corr0 = Texte.corriger(texte0)
-        val repAlias = try { Alias.apprendre(ctx, corr0) } catch (e: Exception) { null }
+        val repAlias = if (Banc.actif) null else try { Alias.apprendre(ctx, corr0) } catch (e: Exception) { null }
         if (repAlias != null) {
             Journal.ajouter("[alias] " + repAlias)
             return repAlias
         }
         val texte = Texte.propre(ctx, corr0)
         val dmRoot = ctx.resources.displayMetrics
-        val repRoot = try { RootControl.traiter(ctx, texte, dmRoot.widthPixels, dmRoot.heightPixels) } catch (e: Exception) { null }
+        val repRoot = if (Banc.actif) null else try { RootControl.traiter(ctx, texte, dmRoot.widthPixels, dmRoot.heightPixels) } catch (e: Exception) { null }
         if (repRoot != null) {
             Journal.ajouter("[root] " + repRoot)
             return repRoot
@@ -386,24 +388,24 @@ object Agent {
             return "Pour ta sécurité, je ne retiens pas ton code à la voix. Tape-le dans les paramètres, au champ code PIN de l'écran."
         }
         // Reglages par root (Wi-Fi, Bluetooth, mode avion, donnees, localisation) : pas besoin de l'IA.
-        val repReglages = try { Reglages.traiter(ctx, texte) } catch (e: Exception) { null }
+        val repReglages = if (Banc.actif) null else try { Reglages.traiter(ctx, texte) } catch (e: Exception) { null }
         if (repReglages != null) {
             Journal.ajouter("[reglages] " + repReglages)
             return repReglages
         }
         // Regles hors ligne (heure, batterie, lampe, volume, minuteur...) : pas besoin de l'IA.
-        val repRegle = try { Regles.traiter(ctx, texte) } catch (e: Exception) { null }
+        val repRegle = if (Banc.actif) null else try { Regles.traiter(ctx, texte) } catch (e: Exception) { null }
         if (repRegle != null) {
             Journal.ajouter("[regle] " + repRegle)
             return repRegle
         }
         // Appel, photo, notes, calcul : regles directes hors ligne (pas besoin de l'IA).
-        val repDirect = try { Direct.traiter(ctx, texte) } catch (e: Exception) { null }
+        val repDirect = if (Banc.actif) null else try { Direct.traiter(ctx, texte) } catch (e: Exception) { null }
         if (repDirect != null) {
             Journal.ajouter("[direct] " + repDirect)
             return repDirect
         }
-        val repLlm = try { LlmLocal.commande(ctx, texte) } catch (e: Exception) { null }
+        val repLlm = if (Banc.actif) null else try { LlmLocal.commande(ctx, texte) } catch (e: Exception) { null }
         if (repLlm != null) {
             Journal.ajouter("[modèle local] " + repLlm)
             return repLlm
@@ -434,6 +436,7 @@ object Agent {
         if (simple != null) {
             val nomAppli = simple
             if (!Regex("^(message|messages|discussion|conversation|photo|photos|musique)").containsMatchIn(nomAppli.lowercase())) {
+                if (Banc.actif) { Banc.noter("ouvrir_appli"); return "[banc] ouvrir_appli" }
                 val rep0 = try { AppLauncher.ouvrir(ctx, nomAppli) } catch (e: Exception) { "" }
                 if (rep0.startsWith("J'ouvre")) {
                     Journal.ajouter("[ouvrir_appli] " + rep0)
@@ -441,7 +444,7 @@ object Agent {
                 }
             }
         }
-        if (localSeul) { val rl = Hors.repondre(ctx, texte); if (rl != null) return rl; if (Mode.eco(ctx)) PhrasesRatees.noter(ctx, texte, "eco"); return PAS_LOCAL }
+        if (localSeul) { if (Banc.actif) return PAS_LOCAL; val rl = Hors.repondre(ctx, texte); if (rl != null) return rl; if (Mode.eco(ctx)) PhrasesRatees.noter(ctx, texte, "eco"); return PAS_LOCAL }
         PhrasesRatees.noter(ctx, texte, "ia")
         LireMessages.lu = false
         val msgs = JSONArray()
