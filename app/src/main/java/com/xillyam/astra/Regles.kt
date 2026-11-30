@@ -200,6 +200,14 @@ object Regles {
         Regle("batterie", Regex("^(?=.*\\bbatterie\\b)(?=.*\\b(?:combien|quel|quelle|niveau|reste|pourcentage|etat)\\b)")) { ctx, _, _ ->
             outil(ctx, "batterie")
         },
+        Regle("lampe_clignote", Regex("^(?=.*\\b(?:lampe|torche|flash)\\b)(?=.*\\bclignot\\w*)")) { ctx, t, _ ->
+            val mots = mapOf("un" to 1, "une" to 1, "deux" to 2, "trois" to 3, "quatre" to 4, "cinq" to 5,
+                "six" to 6, "sept" to 7, "huit" to 8, "neuf" to 9, "dix" to 10, "onze" to 11, "douze" to 12,
+                "treize" to 13, "quatorze" to 14, "quinze" to 15, "seize" to 16, "vingt" to 20)
+            val w = Regex("\\b(\\w+) fois\\b").find(Texte.base(t))?.groupValues?.get(1)
+            val n = w?.toIntOrNull() ?: w?.let { mots[it] } ?: 3
+            outil(ctx, "lampe_clignote", JSONObject().put("fois", n))
+        },
         Regle("lampe", Regex("^(?=.*\\b(?:lampe|torche)\\b)(?=.*\\b(allume|allumer|mets|met|active|eteins|eteindre|eteint|coupe|couper|desactive|arrete)\\b)")) { ctx, _, m ->
             val verbe = m.groupValues[1]
             val allumer = verbe in listOf("allume", "allumer", "mets", "met", "active")

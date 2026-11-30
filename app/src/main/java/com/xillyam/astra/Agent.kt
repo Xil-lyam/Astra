@@ -127,6 +127,8 @@ object Agent {
             JSONObject().put("nom", p("string", "Nom de l'application")), listOf("nom")))
         .put(outil("lampe", "Allume ou éteint la lampe torche.",
             JSONObject().put("allumer", p("boolean", "true pour allumer, false pour éteindre")), listOf("allumer")))
+        .put(outil("lampe_clignote", "Fait clignoter la lampe torche un nombre de fois.",
+            JSONObject().put("fois", p("integer", "Nombre de clignotements")), listOf("fois")))
         .put(outil("minuteur", "Lance un minuteur.",
             JSONObject().put("secondes", p("integer", "Durée en secondes")), listOf("secondes")))
         .put(outil("alarme", "Programme une alarme.",
@@ -286,6 +288,20 @@ object Agent {
             "musique_controle" -> return Musique.controleJson(ctx, a)
             "musique_bibliotheque" -> return Musique.bibliotheque(ctx, a.optString("filtre"))
             "ouvrir_appli" -> return AppLauncher.ouvrir(ctx, a.optString("nom"))
+            "lampe_clignote" -> {
+                val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                val id = cm.cameraIdList.firstOrNull {
+                    cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                } ?: return "Pas de lampe sur ce téléphone."
+                val n = a.optInt("fois", 3).coerceIn(1, 15)
+                for (i in 1..n) {
+                    cm.setTorchMode(id, true)
+                    Thread.sleep(250)
+                    cm.setTorchMode(id, false)
+                    Thread.sleep(250)
+                }
+                return "Lampe clignotée " + n + " fois."
+            }
             "lampe" -> {
                 val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
                 val id = cm.cameraIdList.firstOrNull {
