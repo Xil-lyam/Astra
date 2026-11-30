@@ -460,6 +460,8 @@ object Agent {
                 }
             }
         }
+        val repCls = try { Classifieur.essayer(ctx, texte) } catch (e: Exception) { null }
+        if (repCls != null) return repCls
         if (localSeul) { if (Banc.actif) return PAS_LOCAL; val rl = Hors.repondre(ctx, texte); if (rl != null) return rl; if (Mode.eco(ctx)) PhrasesRatees.noter(ctx, texte, "eco"); return PAS_LOCAL }
         PhrasesRatees.noter(ctx, texte, "ia")
         LireMessages.lu = false
