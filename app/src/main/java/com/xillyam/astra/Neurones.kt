@@ -45,13 +45,21 @@ object Neurones {
             "mets le mode avion", "augmente la luminosite", "baisse la luminosite", "cherche sur internet",
             "raconte moi une blague", "quel temps fait il demain", "calcule deux plus deux",
             "traduis bonjour en anglais", "ouvre la camera", "lis mes messages", "reduis la fenetre",
-            "agrandis la fenetre", "allume l ecran")
+            "agrandis la fenetre", "allume l ecran",
+            "mets une alarme pour sept heures", "reveille moi a sept heures", "mets un minuteur pour dix minutes") +
+        s("heure_date", "{}", "quelle heure est il", "il est quelle heure", "donne moi l heure", "dis moi l heure",
+            "quelle heure il est", "quel jour sommes nous", "on est quel jour", "quelle est la date",
+            "quelle est la date d aujourd hui", "c est quel jour aujourd hui", "dis moi la date",
+            "donne moi la date", "quelle date on est", "l heure s il te plait") +
+        s("capture_ecran", "{}", "fais une capture d ecran", "prends une capture d ecran", "capture l ecran",
+            "fais un screenshot", "prends un screenshot", "capture d ecran", "fais moi une capture d ecran",
+            "prends une capture", "screenshot de l ecran", "peux tu faire une capture d ecran")
 
     private val KW = mapOf(
         "lampe" to listOf("lampe", "torche", "lumiere", "flash", "lanterne", "eclaire"),
         "batterie" to listOf("batterie", "pile", "pourcentage", "pourcent", "autonomie", "charge"),
         "heure_date" to listOf("heure", "date", "jour"),
-        "capture_ecran" to listOf("capture", "screenshot", "ecran")
+        "capture_ecran" to listOf("capture", "screenshot")
     )
     private val ON = setOf("allume", "allumer", "allumes", "allumez", "mets", "met", "mettre", "active", "activer")
     private val OFF = setOf("eteins", "eteindre", "eteint", "eteignez", "coupe", "couper", "desactive",
