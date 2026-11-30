@@ -257,7 +257,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                 if (enParole) {
                     pcm.write(octets)
                     duree++
-                    if (silence >= 6 || duree >= 150) {
+                    if (silence >= 8 || duree >= 150) {
                         val donnees = pcm.toByteArray()
                         pcm.reset()
                         enParole = false
