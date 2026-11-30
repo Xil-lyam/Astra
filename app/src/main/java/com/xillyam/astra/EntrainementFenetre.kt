@@ -282,6 +282,62 @@ object EntrainementFenetre {
         p.x = (dm.widthPixels * 0.04f).toInt()
         p.y = dp(c, 70)
 
+        // SAISIE_ENTRAINEMENT : champ pour donner des textes à l'entraînement
+        val saisie = android.widget.EditText(c).apply {
+            hint = "Écris un texte pour entraîner Astra (un par ligne)"
+            setHintTextColor(0xFF6FA3B8.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 14f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+            maxLines = 5
+            setPadding(dp(c, 8), dp(c, 6), dp(c, 8), dp(c, 6))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x2238BDFF)
+                cornerRadius = dp(c, 8).toFloat()
+                setStroke(dp(c, 1), 0x8838BDFF.toInt())
+            }
+        }
+        val imm = c.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        val focus = { on: Boolean ->
+            p.flags = if (on) p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                      else p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            try { w.updateViewLayout(r, p) } catch (ex: Exception) { }
+        }
+        saisie.setOnTouchListener { v, ev ->
+            if (ev.action == android.view.MotionEvent.ACTION_DOWN) {
+                focus(true)
+                v.post { v.requestFocus(); imm.showSoftInput(v, 0) }
+            }
+            false
+        }
+        val ui = android.os.Handler(android.os.Looper.getMainLooper())
+        val bAjout = gros(c, "AJOUTER") {
+            val lignes = saisie.text.toString().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+            if (lignes.isEmpty()) {
+                android.widget.Toast.makeText(c, "Écris d'abord un texte", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                saisie.setText("")
+                try { imm.hideSoftInputFromWindow(saisie.windowToken, 0) } catch (ex: Exception) { }
+                focus(false)
+                Thread {
+                    var ok = 0
+                    var ign = 0
+                    for (l in lignes) {
+                        try { if (Corpus.noter(c, l)) ok++ else ign++ } catch (ex: Exception) { ign++ }
+                    }
+                    ui.post {
+                        android.widget.Toast.makeText(c, "Ajouté : " + ok + ", ignoré : " + ign, android.widget.Toast.LENGTH_LONG).show()
+                        maj()
+                    }
+                }.start()
+            }
+        }
+        col.addView(bAjout, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(c, 6); bottomMargin = dp(c, 8) })
+        col.addView(saisie, 0)
+        col.addView(etiquette(c, "DONNER UN TEXTE À ASTRA"), 0)
+
         // Agrandir / retrecir : boutons − et + (ou pincer a deux doigts)
         val redim: (Float) -> Unit = { f ->
             p.width = (p.width * f).toInt().coerceIn(dp(c, 220), dm.widthPixels)
