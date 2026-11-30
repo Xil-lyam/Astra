@@ -19,6 +19,56 @@ object Neurones {
     private const val LR = 0.05f
     private val SUR = setOf("lampe", "batterie", "heure_date", "capture_ecran")
 
+    private fun s(o: String, a: String, vararg ph: String): List<Triple<String, String, String>> = ph.map { Triple(o, a, it) }
+
+    // Exemples integres : il demarre avec de la matiere, puis apprend de appris.json.
+    private val SEED: List<Triple<String, String, String>> =
+        s("lampe", "{\"allumer\":true}", "allume la lampe", "allume la torche", "allume la lampe torche",
+            "mets la lampe", "active la torche", "allume la lumiere", "allume le flash", "allume la lampe de poche",
+            "mets la lumiere", "allume ma lampe", "allume moi la torche", "peux tu allumer la lampe",
+            "active la lampe torche", "allumer la torche", "mets la torche") +
+        s("lampe", "{\"allumer\":false}", "eteins la lampe", "eteins la torche", "coupe la lampe", "coupe la torche",
+            "eteins la lumiere", "desactive la lampe", "arrete la lampe", "eteins le flash", "eteins ma lampe",
+            "stop la lampe", "peux tu eteindre la lampe", "eteins la lampe torche", "eteindre la torche",
+            "desactive la torche", "ferme la torche") +
+        s("batterie", "{}", "quel est le niveau de la batterie", "combien il reste de batterie",
+            "il me reste combien de batterie", "niveau de batterie", "batterie restante",
+            "quel pourcentage de batterie", "ma batterie est a combien", "etat de la batterie",
+            "la batterie est a combien", "combien de batterie", "dis moi la batterie", "donne moi la batterie",
+            "ou en est ma batterie", "combien de pourcent de batterie", "quelle est ma batterie") +
+        s("autre", "{}", "joue de la musique", "allume la musique", "mets de la musique", "mets la musique",
+            "passe a la chanson suivante", "monte le volume", "baisse le volume", "mets le volume a fond",
+            "coupe le son", "appelle maman", "appelle mon frere", "envoie un message a paul", "ecris un message",
+            "ouvre whatsapp", "ouvre youtube", "ouvre la galerie", "prends une photo", "prends un selfie",
+            "lance une video", "filme moi", "mets un minuteur de cinq minutes", "reveille moi demain matin",
+            "regle une alarme", "allume le wifi", "eteins le wifi", "active le bluetooth", "desactive le bluetooth",
+            "mets le mode avion", "augmente la luminosite", "baisse la luminosite", "cherche sur internet",
+            "raconte moi une blague", "quel temps fait il demain", "calcule deux plus deux",
+            "traduis bonjour en anglais", "ouvre la camera", "lis mes messages", "reduis la fenetre",
+            "agrandis la fenetre", "allume l ecran")
+
+    private val KW = mapOf(
+        "lampe" to listOf("lampe", "torche", "lumiere", "flash", "lanterne", "eclaire"),
+        "batterie" to listOf("batterie", "pile", "pourcentage", "pourcent", "autonomie", "charge"),
+        "heure_date" to listOf("heure", "date", "jour"),
+        "capture_ecran" to listOf("capture", "screenshot", "ecran")
+    )
+    private val ON = setOf("allume", "allumer", "allumes", "allumez", "mets", "met", "mettre", "active", "activer")
+    private val OFF = setOf("eteins", "eteindre", "eteint", "eteignez", "coupe", "couper", "desactive",
+        "desactiver", "arrete", "arreter", "ferme", "fermer", "stop")
+
+    private fun motCle(outil: String, t: List<String>): Boolean {
+        val kws = KW[outil] ?: return false
+        return t.any { w -> kws.any { k -> w == k || (Phonetique.cle(k).length >= 4 && Phonetique.cle(w) == Phonetique.cle(k)) } }
+    }
+
+    private fun lampeArgs(t: List<String>): JSONObject? {
+        val on = t.any { it in ON }
+        val off = t.any { it in OFF }
+        if (on == off) return null
+        return JSONObject().put("allumer", on)
+    }
+
     private class Ex(val outil: String, val args: JSONObject, val mots: Set<String>, val traits: IntArray)
 
     private var classes = ArrayList<String>()
@@ -177,6 +227,11 @@ object Neurones {
                 }
             }
         } catch (e: Exception) { }
+        for ((o, a, ph) in SEED) {
+            val mots = Texte.mots(ph)
+            if (mots.isNotEmpty() && l.none { it.outil == o && it.mots == mots.toSet() })
+                l.add(Ex(o, JSONObject(a), mots.toSet(), traits(mots)))
+        }
         exemples = l
         val v = HashSet<String>()
         for (e in l) v.addAll(e.mots)
@@ -219,6 +274,7 @@ object Neurones {
         val best = classes[b]
         val pr = p[b].toDouble()
         if (best !in SUR || pr < SEUIL) return null
+        if (!motCle(best, t)) return null
         if (interdit(ctx, texte, best)) return null
         val ts = t.toSet()
         var proche: Ex? = null
@@ -230,6 +286,7 @@ object Neurones {
         }
         if (proche == null || sim < SIM_MIN) return null
         Journal.ajouter("[neurones] " + best + " p=" + (Math.round(pr * 100) / 100.0) + " sim=" + (Math.round(sim * 100) / 100.0))
-        return Agent.faire(ctx, best, JSONObject(proche.args.toString()))
+        val argsF: JSONObject = if (best == "lampe") (lampeArgs(t) ?: return null) else JSONObject(proche.args.toString())
+        return Agent.faire(ctx, best, argsF)
     }
 }
