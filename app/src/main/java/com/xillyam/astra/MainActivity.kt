@@ -621,7 +621,6 @@ class MainActivity : Activity() {
             val lp = { LinearLayout.LayoutParams(0, dp(56), 1f).apply { setMargins(dp(6), dp(8), dp(6), dp(8)) } }
             addView(demarrer, lp())
             addView(arreter, lp())
-            addView(bouton("ENTRAÎNEMENT IA") { if (!EntrainementFenetre.ouvrir(this@MainActivity)) Toast.makeText(this@MainActivity, "Autorise l'affichage par-dessus les autres applications, puis rouvre", Toast.LENGTH_LONG).show() }.apply { textSize = 9f }, lp()) // ASTRA-ENTRAINEMENT
         }
 
         journal = TextView(this).apply {
@@ -661,6 +660,14 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             maxLines = 3
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener {
+                requestFocus()
+                val imm = this@MainActivity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                    as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(this, 0)
+            }
         }
         var voixQ = false
         val btnVoix = TextView(this).apply {
@@ -674,6 +681,7 @@ class MainActivity : Activity() {
             val q = champQ.text.toString().trim()
             if (q.isNotEmpty()) {
                 champQ.setText("")
+                fermerPanneau()
                 Journal.ajouter("Toi : " + q)
                 Thread {
                     val cleQ = (prefs.getString("cle", "") ?: "").trim().ifEmpty { BuildConfig.GROQ_KEY }
@@ -692,7 +700,7 @@ class MainActivity : Activity() {
             addView(btnVoix)
             addView(btnEnvoyer, LinearLayout.LayoutParams(dp(96), dp(48)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
         }
-        colonne.addView(ligneQ, LinearLayout.LayoutParams(-1, -2))
+        // ligneQ deplacee dans Parametres
 
         cle = EditText(this).apply {
             hint = "Clé Groq"
@@ -813,6 +821,27 @@ class MainActivity : Activity() {
             champPin.hint = "Aucun code enregistré"
             Toast.makeText(this, "Code effacé", Toast.LENGTH_SHORT).show()
         }
+        val btnEntrainement = bouton("second Cerveau") {
+            fermerPanneau()
+            if (!EntrainementFenetre.ouvrir(this@MainActivity)) Toast.makeText(this@MainActivity, "Autorise l'affichage par-dessus les autres applications, puis rouvre", Toast.LENGTH_LONG).show()
+        }
+        val etiqQ = TextView(this).apply {
+            text = "ÉCRIRE À ASTRA"
+            textSize = 11f
+            setTextColor(Color.parseColor("#5E86A8"))
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(24), 0, dp(6))
+        }
+        ligneQ.removeAllViews()
+        ligneQ.orientation = LinearLayout.VERTICAL
+        val rangQ = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(btnVoix)
+            addView(btnEnvoyer, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        }
+        ligneQ.addView(champQ, LinearLayout.LayoutParams(-1, -2))
+        ligneQ.addView(rangQ, LinearLayout.LayoutParams(-1, -2))
         val contenu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
@@ -823,6 +852,9 @@ class MainActivity : Activity() {
             }
             setPadding(dp(20), dp(60), dp(20), dp(320))
             addView(titreP)
+            addView(btnEntrainement, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(16) })
+            addView(etiqQ)
+            addView(ligneQ, LinearLayout.LayoutParams(-1, -2))
             addView(etiquette)
             addView(cle)
             addView(cleOr)
