@@ -44,6 +44,23 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
     @Volatile private var finParle = 0L
     @Volatile private var dernier = 0L
     @Volatile private var pause = false
+    private val dites = ArrayList<Pair<Long, String>>()
+
+    // Vrai si le texte entendu est surtout la voix d'Astra elle-meme (echo du haut-parleur).
+    private fun echoDeMoi(texte: String): Boolean {
+        val m = Texte.base(texte).split(" ").filter { it.length >= 2 }
+        val mini = if (Messagerie.etape != 0) 4 else 3
+        if (m.size < mini) return false
+        val maintenant = System.currentTimeMillis()
+        synchronized(dites) {
+            for ((t, p) in dites) {
+                if (maintenant - t > 25000L) continue
+                val a = Texte.base(p).split(" ").toSet()
+                if (m.count { it in a } * 100 >= m.size * 75) return true
+            }
+        }
+        return false
+    }
     private var tts: TextToSpeech? = null
     private var ttsPret = false
     private var wake: PowerManager.WakeLock? = null
@@ -131,6 +148,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         if (!ttsPret || t.isBlank()) return
         debutParle = System.currentTimeMillis()
         parle = true
+        synchronized(dites) { dites.add(Pair(debutParle, t)); while (dites.size > 4) dites.removeAt(0) }
         tts?.setLanguage(if (Interprete.parleCible) Interprete.locale() else Locale.FRENCH)
         Interprete.parleCible = false
         tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "astra")
@@ -230,7 +248,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                     coupe.reset()
                     coupeSilence = 0
                 }
-                if (parle || maintenant - finParle < 1200) {
+                if (parle || maintenant - finParle < 1800) {
                     pcm.reset()
                     enParole = false
                     silence = 0
@@ -348,6 +366,10 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         val texte = (if (secours.isNotBlank()) secours else brut).trim()
         if (texte.length < 2) return
         val bas = texte.lowercase(Locale.FRENCH)
+        if (echoDeMoi(texte)) {
+            Journal.ajouter("(écho ignoré) " + texte)
+            return
+        }
         if (bas.contains("sous-titr") || bas.contains("merci d'avoir") || bas.contains("amara.org") ||
             (bas.contains("abonn") && (bas.contains("chaîne") || bas.contains("chaine"))) ||
             bas.contains("pour ne manquer aucune")) return
