@@ -38,6 +38,27 @@ object Pilote {
             return acc.taper(aTaper, false)
         }
 
+        // Enchainement : « retour puis clique sur Photos » (seulement si la 1re etape est une commande pilote)
+        val etapes = brut.split(Regex("\\s+(?:puis|ensuite|et ensuite|et puis)\\s+", RegexOption.IGNORE_CASE)).map { it.trim() }.filter { it.isNotEmpty() }
+        if (etapes.size in 2..5) {
+            val r0 = traiter(ctx, etapes[0])
+            if (r0 != null) {
+                val suite = etapes.drop(1)
+                Thread {
+                    for (e in suite) {
+                        try { Thread.sleep(1300L) } catch (x: Exception) { }
+                        val r = try { traiter(ctx, e) } catch (x: Exception) { null }
+                        if (r == null) {
+                            Journal.ajouter("[pilote] étape non comprise : " + e)
+                            break
+                        }
+                        Journal.ajouter("[pilote] " + r)
+                    }
+                }.start()
+                return r0 + " Puis la suite."
+            }
+        }
+
         if (n.split(" ").size > 10) return null
 
         // Navigation
@@ -60,6 +81,9 @@ object Pilote {
                 else -> "Voici les réglages rapides."
             }
         }
+
+        // Pilote 2 : systeme, gestes, position, edition de texte
+        PiloteGestes.traiter(ctx, n)?.let { return it }
 
         // Defiler
         if (Regex("^(fais )?(defile|defiler|scroll|scrolle|descends|descend|remonte|monte)( l ecran| la page| le fil| la liste)?( un peu| encore)?( vers| en)?( le)?( haut| bas)?$").matches(n)) {
@@ -105,3 +129,4 @@ object Pilote {
         return null
     }
 }
+// patch_pilote2 applique

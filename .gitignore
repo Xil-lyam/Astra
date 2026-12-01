@@ -13,3 +13,4 @@ backup_photo/
 backup_*/
 *.bak_*
 patch_*.py
+.sauv_pilote2/

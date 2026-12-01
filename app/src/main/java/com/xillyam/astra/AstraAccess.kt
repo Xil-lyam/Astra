@@ -1277,6 +1277,129 @@ class AstraAccess : AccessibilityService() {
         return u.joinToString(". ").take(400)
     }
 
+    // ---------- pilote 2 : systeme, gestes, edition de texte ----------
+
+    fun actionSysteme(a: String): Boolean {
+        val v = android.os.Build.VERSION.SDK_INT
+        return when (a) {
+            "verrouiller" -> v >= 28 && performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+            "capture" -> v >= 28 && performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+            "alimentation" -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
+            "partage" -> v >= 24 && performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+            else -> false
+        }
+    }
+
+    // dir = sens du doigt : "gauche" = le doigt va vers la gauche (page suivante).
+    fun balayer(dir: String): Boolean {
+        val dm = resources.displayMetrics
+        val l = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        return when (dir) {
+            "gauche" -> glisser(l * 0.80f, h / 2f, l * 0.20f, h / 2f, 250L)
+            "droite" -> glisser(l * 0.20f, h / 2f, l * 0.80f, h / 2f, 250L)
+            "haut" -> glisser(l / 2f, h * 0.72f, l / 2f, h * 0.30f, 250L)
+            "bas" -> glisser(l / 2f, h * 0.30f, l / 2f, h * 0.72f, 250L)
+            "rafraichir" -> glisser(l / 2f, h * 0.25f, l / 2f, h * 0.75f, 450L)
+            else -> false
+        }
+    }
+
+    fun pincer(zoomer: Boolean): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val dm = resources.displayMetrics
+            val cx = dm.widthPixels / 2f
+            val cy = dm.heightPixels / 2f
+            val petit = dm.widthPixels * 0.08f
+            val grand = dm.widthPixels * 0.30f
+            val a = if (zoomer) petit else grand
+            val b = if (zoomer) grand else petit
+            val p1 = android.graphics.Path()
+            p1.moveTo(cx - a, cy)
+            p1.lineTo(cx - b, cy)
+            val p2 = android.graphics.Path()
+            p2.moveTo(cx + a, cy)
+            p2.lineTo(cx + b, cy)
+            val g = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(p1, 0L, 350L))
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(p2, 0L, 350L))
+                .build()
+            dispatchGesture(g, null, null)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun toucherZone(v: String, hz: String): Boolean {
+        val dm = resources.displayMetrics
+        val l = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        val x = when (hz) { "gauche" -> l * 0.15f; "droite" -> l * 0.85f; else -> l / 2f }
+        val y = when (v) { "haut" -> h * 0.10f; "bas" -> h * 0.90f; else -> h / 2f }
+        return toucher(x, y)
+    }
+
+    // Repete le defilement quelques fois, en arriere-plan (ne bloque pas la reponse).
+    fun defilerFin(bas: Boolean) {
+        Thread {
+            for (i in 0 until 10) {
+                defilerEcran(bas)
+                try { Thread.sleep(350L) } catch (e: Exception) { }
+            }
+        }.start()
+    }
+
+    private fun selectionnerTout(n: AccessibilityNodeInfo, len: Int): Boolean {
+        val b = Bundle()
+        b.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+        b.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
+        return n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, b)
+    }
+
+    fun editer(a: String): String {
+        val n = champActif() ?: return "Je ne vois pas de champ de texte à l'écran."
+        if (n.isPassword) return "Je ne touche pas à un champ de mot de passe."
+        val indice = android.os.Build.VERSION.SDK_INT >= 26 && n.isShowingHintText
+        val t = if (indice) "" else (n.text?.toString() ?: "")
+        return when (a) {
+            "tout" -> if (selectionnerTout(n, t.length)) "Tout est sélectionné." else "Je n'ai pas pu sélectionner."
+            "copier", "couper" -> {
+                if (n.textSelectionStart < 0 || n.textSelectionStart == n.textSelectionEnd) selectionnerTout(n, t.length)
+                val ok = n.performAction(if (a == "copier") AccessibilityNodeInfo.ACTION_COPY else AccessibilityNodeInfo.ACTION_CUT)
+                if (ok) (if (a == "copier") "Copié." else "Coupé.") else "Je n'ai pas pu le faire."
+            }
+            "coller" -> {
+                n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                if (n.performAction(AccessibilityNodeInfo.ACTION_PASTE)) "Collé." else "Je n'ai pas pu coller."
+            }
+            "dernier_mot" -> {
+                val s = t.trimEnd()
+                val i = s.lastIndexOf(' ')
+                val nouveau = if (i < 0) "" else s.substring(0, i)
+                if (ecrire(n, nouveau)) "Dernier mot effacé." else "Je n'ai pas pu l'effacer."
+            }
+            "ligne" -> if (ecrire(n, t + "\n")) "Nouvelle ligne." else "Je n'ai pas pu passer à la ligne."
+            else -> "Je ne sais pas faire ça."
+        }
+    }
+
+    fun listerBoutons(): String {
+        val l = ArrayList<String>()
+        fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+            if (n == null || prof > 40 || l.size >= 20) return
+            if (n.isVisibleToUser && n.isClickable) {
+                val t = libelle(n).trim()
+                if (t.length in 2..30) l.add(t)
+            }
+            for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+        }
+        visite(racine(), 0)
+        val u = l.distinct().take(10)
+        if (u.isEmpty()) return "Je ne vois aucun bouton à l'écran."
+        return "Je vois : " + u.joinToString(", ") + "."
+    }
+
     fun taperPin(pin: String, l: Int, h: Int): Boolean {
         Thread {
             // Pendant la saisie seulement, Astra a le droit de lire l'ecran de verrouillage.
@@ -1357,3 +1480,4 @@ class AstraAccess : AccessibilityService() {
 // patch_vitesse applique
 // patch_pin_vite applique
 // patch_pilote applique
+// patch_pilote2 applique
