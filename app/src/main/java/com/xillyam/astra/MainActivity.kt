@@ -58,7 +58,7 @@ class MainActivity : Activity() {
     private lateinit var etat: TextView
     private lateinit var journal: TextView
     private lateinit var defil: ScrollView
-    private lateinit var reacteur: ReactorView
+    private lateinit var reacteur: ArcReactor
     private lateinit var hud: HudView
     private lateinit var globe: GlobeView
     private var globeGrand = false
@@ -106,13 +106,14 @@ class MainActivity : Activity() {
             val txt = Journal.texte()
             if (txt.length != derniereLongueur) {
                 derniereLongueur = txt.length
-                journal.text = txt
+                journal.text = Jarvis.colorier(txt)
                 defil.post { defil.fullScroll(ScrollView.FOCUS_DOWN) }
             }
             hud.maj(txt)
             synchroniser()
             reacteur.actif = Journal.actif
             Jarvis.mode = if (!Journal.actif) 0 else if (Etat.parle) 3 else if (Etat.reflechit) 2 else 1
+            etat.setTextColor(if (Jarvis.mode == 0) Color.parseColor("#FF8A70") else Color.parseColor("#9ED8FF"))
             val voirTaches = Etat.visibles()
             taches.visibility = if (voirTaches) View.VISIBLE else View.GONE
             defil.visibility = if (voirTaches) View.GONE else View.VISIBLE
@@ -569,17 +570,19 @@ class MainActivity : Activity() {
                 floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
             titre.invalidate()
         }
+        Jarvis.glitch(titre)
         val rouage = GearView(this).apply { setOnClickListener { ouvrirPanneau() } }
         val barre = FrameLayout(this)
         barre.addView(titre, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         barre.addView(rouage, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.START or Gravity.CENTER_VERTICAL))
 
-        reacteur = ReactorView(this)
+        reacteur = ArcReactor(this)
         hud = HudView(this)
         val cadre = FrameLayout(this)
-        cadre.addView(JarvisAnneaux(this), FrameLayout.LayoutParams(dp(340), dp(340), Gravity.CENTER))
+        cadre.addView(JarvisAnneaux(this), FrameLayout.LayoutParams(dp(300), dp(300), Gravity.CENTER))
         cadre.addView(reacteur, FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER))
         cadre.addView(hud, FrameLayout.LayoutParams(-1, -1))
+        cadre.addView(JarvisJauges(this), FrameLayout.LayoutParams(-1, -1))
         globe = GlobeView(this)
         cadre.addView(globe, FrameLayout.LayoutParams(dp(130), dp(130), Gravity.END or Gravity.CENTER_VERTICAL))
         globe.surTap = {
