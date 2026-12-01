@@ -41,9 +41,12 @@ object Vocab {
             pm.queryIntentActivities(i, 0).map { it.loadLabel(pm).toString() }
                 .distinct().sorted().take(20).forEach { mots.add(it) }
         } catch (e: Exception) { }
-        val t = "Conversation avec Astra, assistant vocal. Vocabulaire : " + mots.joinToString(", ") + "."
+        val ordres = "Ordres : ouvre, ferme, appelle, envoie un message, écris à, allume la lampe, éteins, " +
+            "volume, luminosité, mets de la musique, minuteur, alarme, capture d'écran, prends une photo, banc d'essai, pause. "
+        val t = "Astra, assistant vocal. " + ordres + "Vocabulaire : " + mots.joinToString(", ") + "."
         cache = t.take(600)
         quand = maintenant
         return cache
     }
 }
+// patch_voix applique

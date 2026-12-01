@@ -373,7 +373,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             }
         }
         val localSeul = loc.isNotBlank() && Messagerie.etape == 0 && Interprete.langue == null &&
-            (Banc.reconnu(loc) || Mode.eco(this) || (loc.trim().split(Regex("\\s+")).size <= 10 && an?.douteux != true))
+            (Banc.reconnu(loc) || Mode.eco(this) || (loc.trim().split(Regex("\\s+")).size <= 5 && an?.douteux != true))
         val brut = if (localSeul) loc else if (Mode.eco(this)) loc else try { transcrire(pcm) } catch (e: Exception) { "" }
         val secours = if (brut.isBlank() && !localSeul) (try { Local.texte(pcm) ?: "" } catch (e: Exception) { "" }) else ""
         if (secours.isNotBlank()) Journal.ajouter("(Whisper indisponible, écoute locale)")
@@ -561,7 +561,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         val sb = StringBuilder()
         for (i in 0 until segs.length()) {
             val s = segs.getJSONObject(i)
-            if (s.optDouble("no_speech_prob", 0.0) < 0.5 && s.optDouble("avg_logprob", 0.0) > -1.0) {
+            if (s.optDouble("no_speech_prob", 0.0) < 0.5 && s.optDouble("avg_logprob", 0.0) > -1.4) {
                 sb.append(s.optString("text")).append(' ')
             }
         }
@@ -597,3 +597,4 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
     }
 }
 // patch_vitesse applique
+// patch_voix applique
