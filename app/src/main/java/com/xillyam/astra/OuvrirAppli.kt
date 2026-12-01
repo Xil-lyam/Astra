@@ -53,6 +53,7 @@ object OuvrirAppli {
             i++
         }
         nom = nom.trimEnd('.', '!', '?', ',', ' ')
+        if (Regex("^(fen[eê]tres?|champ|zone)\\b").containsMatchIn(nom)) return null
         if (nom.length < 3 || nom.length > 30 || nom.contains('.')) return null
         if (!forme.matches(nom)) return null
         return alias[nom] ?: nom

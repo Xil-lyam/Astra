@@ -66,6 +66,7 @@ class MainActivity : Activity() {
     private lateinit var panneau: LinearLayout
     private lateinit var voile: View
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var autor: Autorisations
     private var derniereLongueur = 0
     private var panneauOuvert = false
     private lateinit var couche: FrameLayout
@@ -114,7 +115,7 @@ class MainActivity : Activity() {
             taches.visibility = if (voirTaches) View.VISIBLE else View.GONE
             defil.visibility = if (voirTaches) View.GONE else View.VISIBLE
             val nouvelEtat = if (!Journal.actif) "ASTRA EST ARRÊTÉE"
-                else if (Etat.parle) "ASTRA PARLE..."
+                else if (Etat.parle) "ASTRA PARLE... (touche pour couper)"
                 else if (Etat.reflechit) "ANALYSE EN COURS..."
                 else "EN ÉCOUTE : dis « Astra, ... »"
             if (etat.text.toString() != nouvelEtat) {
@@ -127,7 +128,7 @@ class MainActivity : Activity() {
     }
 
     private fun creerCarte(c: Cartes.Carte, rang: Int): LinearLayout {
-        val card = LinearLayout(this)
+        val card = ZoomBox(this)
         card.orientation = LinearLayout.VERTICAL
         card.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -136,6 +137,7 @@ class MainActivity : Activity() {
             setStroke(dp(1), Color.parseColor("#6670E8FF"))
             cornerRadius = dp(18).toFloat()
         }
+        Transparence.enregistrer(this, card.background as GradientDrawable)
         card.elevation = dp(8).toFloat()
         val titre = TextView(this).apply {
             textSize = 10f
@@ -185,6 +187,21 @@ class MainActivity : Activity() {
         card.addView(entete)
         card.addView(texte, LinearLayout.LayoutParams(-1, -2))
         card.tag = -1
+        var zcw = 0
+        var zch = 0
+        card.onPinchStart = {
+            zcw = card.width
+            zch = texte.height
+        }
+        card.onPinch = { rx, ry ->
+            val lpc = card.layoutParams
+            lpc.width = (zcw * rx).toInt().coerceIn(dp(160), resources.displayMetrics.widthPixels)
+            card.layoutParams = lpc
+            texte.maxLines = Int.MAX_VALUE
+            val lpt = texte.layoutParams
+            lpt.height = (zch * ry).toInt().coerceIn(dp(50), dp(600))
+            texte.layoutParams = lpt
+        }
         card.translationX = dp(30 + rang * 16).toFloat()
         card.translationY = dp(180 + rang * 34).toFloat()
         apparition(card)
@@ -285,7 +302,7 @@ class MainActivity : Activity() {
     }
 
     private fun cartePhoto(id: Long): LinearLayout {
-        val card = LinearLayout(this)
+        val card = ZoomBox(this)
         card.orientation = LinearLayout.VERTICAL
         card.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -294,6 +311,7 @@ class MainActivity : Activity() {
             setStroke(dp(1), Color.parseColor("#99FFB74D"))
             cornerRadius = dp(18).toFloat()
         }
+        Transparence.enregistrer(this, card.background as GradientDrawable)
         card.elevation = dp(10).toFloat()
         val titre = TextView(this).apply {
             text = "PHOTO · que veux-tu en faire ?"
@@ -331,6 +349,18 @@ class MainActivity : Activity() {
         lp.setMargins(dp(8), 0, dp(8), dp(10))
         card.addView(entete)
         card.addView(img, lp)
+        var ziw = 0
+        var zih = 0
+        card.onPinchStart = {
+            ziw = img.width
+            zih = img.height
+        }
+        card.onPinch = { rx, ry ->
+            val lpi = img.layoutParams
+            lpi.width = (ziw * rx).toInt().coerceIn(dp(100), resources.displayMetrics.widthPixels)
+            lpi.height = (zih * ry).toInt().coerceIn(dp(100), dp(700))
+            img.layoutParams = lpi
+        }
         Thread {
             val b = Photos.miniature(this, id, 640)
             if (b != null) runOnUiThread { img.setImageBitmap(b) }
@@ -350,6 +380,7 @@ class MainActivity : Activity() {
         defilePhotos = null
         val ids = Photos.liste()
         if (ids.isEmpty()) return
+        if (android.provider.Settings.canDrawOverlays(this)) return // ASTRA-UNE-FENETRE
         val choisie = Photos.choisie
 
         val pan = LinearLayout(this)
@@ -361,6 +392,7 @@ class MainActivity : Activity() {
             setStroke(dp(1), Color.parseColor("#5570E8FF"))
             cornerRadius = dp(18).toFloat()
         }
+        Transparence.enregistrer(this, pan.background as GradientDrawable)
         pan.elevation = dp(8).toFloat()
 
         val titre = TextView(this).apply {
@@ -568,6 +600,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.08f
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(10), dp(8), dp(10))
+            setOnClickListener { AstraService.couper() }
         }
 
         val demarrer = bouton("DÉMARRER") {
@@ -618,6 +651,57 @@ class MainActivity : Activity() {
         colonne.addView(ligne)
         colonne.addView(zone, LinearLayout.LayoutParams(-1, 0, 1f))
 
+        // QUESTION_ECRITE : champ pour écrire une question ou un ordre à Astra
+        val champQ = EditText(this).apply {
+            hint = "Écris une question ou un ordre"
+            setHintTextColor(Color.parseColor("#5E86A8"))
+            setTextColor(CYAN)
+            textSize = 14f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            maxLines = 3
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener {
+                requestFocus()
+                val imm = this@MainActivity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                    as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(this, 0)
+            }
+        }
+        var voixQ = false
+        val btnVoix = TextView(this).apply {
+            text = "🔇"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { voixQ = !voixQ; text = if (voixQ) "🔊" else "🔇" }
+        }
+        val envoyerQ = {
+            val q = champQ.text.toString().trim()
+            if (q.isNotEmpty()) {
+                champQ.setText("")
+                fermerPanneau()
+                Journal.ajouter("Toi : " + q)
+                Thread {
+                    val cleQ = (prefs.getString("cle", "") ?: "").trim().ifEmpty { BuildConfig.GROQ_KEY }
+                    val rep = try { Agent.executer(this@MainActivity, cleQ, q) } catch (e: Exception) { "Je n'ai pas pu faire ça." }
+                    Journal.ajouter("Astra : " + rep)
+                    if (voixQ) Photos.parole?.invoke(rep)
+                }.start()
+            }
+        }
+        champQ.setOnEditorActionListener { _, _, _ -> envoyerQ(); true }
+        val btnEnvoyer = bouton("ENVOYER") { envoyerQ() }
+        val ligneQ = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(champQ, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(btnVoix)
+            addView(btnEnvoyer, LinearLayout.LayoutParams(dp(96), dp(48)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        }
+        // ligneQ deplacee dans Parametres
+
         cle = EditText(this).apply {
             hint = "Clé Groq"
             setHintTextColor(Color.parseColor("#5E86A8"))
@@ -636,6 +720,7 @@ class MainActivity : Activity() {
         }
         val cleOr = champCle("Clé OpenRouter (facultatif)", "cle_openrouter")
         val cleMi = champCle("Clé Mistral (facultatif)", "cle_mistral")
+        val cleGe = champCle("Clé Gemini (facultatif)", "cle_gemini")
         val etiqNoms = TextView(this).apply {
             text = "NOMS EXACTS (un par ligne)"
             textSize = 11f
@@ -656,7 +741,8 @@ class MainActivity : Activity() {
         val enreg = bouton("ENREGISTRER") {
             prefs.edit().putString("cle", cle.text.toString().trim())
                 .putString("cle_openrouter", cleOr.text.toString().trim())
-                .putString("cle_mistral", cleMi.text.toString().trim()).apply()
+                .putString("cle_mistral", cleMi.text.toString().trim())
+                .putString("cle_gemini", cleGe.text.toString().trim()).apply()
             Noms.sauver(this, noms.text.toString())
             Toast.makeText(this, "Clé enregistrée", Toast.LENGTH_SHORT).show()
             fermerPanneau()
@@ -685,7 +771,78 @@ class MainActivity : Activity() {
         val acces = bouton("ACTIVER L'ACCESSIBILITÉ") {
             startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        panneau = LinearLayout(this).apply {
+        val etiqTransp = TextView(this).apply {
+            text = "OPACITÉ DES FENÊTRES"
+            textSize = 11f
+            setTextColor(Color.parseColor("#3C7A86"))
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(24), 0, dp(6))
+        }
+        val curTransp = Transparence.curseur(this, false)
+        val etiqPin = TextView(this).apply {
+            text = "CODE PIN DE L'ÉCRAN"
+            textSize = 11f
+            setTextColor(Color.parseColor("#3C7A86"))
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(24), 0, dp(6))
+        }
+        val champPin = EditText(this).apply {
+            hint = if (CodeStore.get(this@MainActivity).isNullOrEmpty()) "Aucun code enregistré" else "Code enregistré (tape pour changer)"
+            setHintTextColor(Color.parseColor("#3C7A86"))
+            setTextColor(CYAN)
+            typeface = Typeface.MONOSPACE
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener {
+                requestFocus()
+                val imm = this@MainActivity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                    as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(this, 0)
+            }
+        }
+        val btnPin = bouton("ENREGISTRER LE CODE") {
+            val v = champPin.text.toString().trim()
+            if (v.length < 4) {
+                Toast.makeText(this, "Au moins 4 chiffres", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    CodeStore.save(this, v)
+                    champPin.setText("")
+                    champPin.hint = "Code enregistré (tape pour changer)"
+                    Toast.makeText(this, "Code enregistré, chiffré sur ce téléphone", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Impossible d'enregistrer le code", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        val btnPinEff = bouton("EFFACER LE CODE") {
+            try { CodeStore.clear(this) } catch (e: Exception) { }
+            champPin.hint = "Aucun code enregistré"
+            Toast.makeText(this, "Code effacé", Toast.LENGTH_SHORT).show()
+        }
+        val btnEntrainement = bouton("second Cerveau") {
+            fermerPanneau()
+            if (!EntrainementFenetre.ouvrir(this@MainActivity)) Toast.makeText(this@MainActivity, "Autorise l'affichage par-dessus les autres applications, puis rouvre", Toast.LENGTH_LONG).show()
+        }
+        val etiqQ = TextView(this).apply {
+            text = "ÉCRIRE À ASTRA"
+            textSize = 11f
+            setTextColor(Color.parseColor("#5E86A8"))
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(24), 0, dp(6))
+        }
+        ligneQ.removeAllViews()
+        ligneQ.orientation = LinearLayout.VERTICAL
+        val rangQ = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(btnVoix)
+            addView(btnEnvoyer, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        }
+        ligneQ.addView(champQ, LinearLayout.LayoutParams(-1, -2))
+        ligneQ.addView(rangQ, LinearLayout.LayoutParams(-1, -2))
+        val contenu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
@@ -693,21 +850,42 @@ class MainActivity : Activity() {
             ).apply {
                 setStroke(dp(1), Color.parseColor("#4C8FCF"))
             }
-            elevation = dp(18).toFloat()
-            setPadding(dp(20), dp(60), dp(20), dp(20))
-            translationX = -dp(300).toFloat()
-            isClickable = true
+            setPadding(dp(20), dp(60), dp(20), dp(320))
             addView(titreP)
+            addView(btnEntrainement, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(16) })
+            addView(etiqQ)
+            addView(ligneQ, LinearLayout.LayoutParams(-1, -2))
             addView(etiquette)
             addView(cle)
             addView(cleOr)
             addView(cleMi)
+            addView(cleGe)
             addView(enreg, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
             addView(note)
             addView(acces, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
+            addView(etiqTransp)
+            addView(curTransp)
+            addView(etiqPin)
+            addView(champPin)
+            addView(btnPin, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) })
+            addView(btnPinEff, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
             addView(etiqNoms)
             addView(noms, LinearLayout.LayoutParams(-1, dp(110)))
         }
+        panneau = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = contenu.background
+            elevation = dp(18).toFloat()
+            translationX = -dp(300).toFloat()
+            isClickable = true
+            addView(ScrollView(this@MainActivity).apply {
+                isVerticalScrollBarEnabled = false
+                isFillViewport = false
+                addView(contenu)
+            }, LinearLayout.LayoutParams(-1, -1))
+        }
+        contenu.background = null
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         voile = View(this).apply {
             setBackgroundColor(Color.argb(160, 0, 0, 0))
             alpha = 0f
@@ -723,10 +901,13 @@ class MainActivity : Activity() {
         racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
         racine.addView(panneau, FrameLayout.LayoutParams(dp(290), -1))
         setContentView(racine)
+        autor = Autorisations(this)
+        autor.demarrer()
     }
 
     override fun onResume() {
         super.onResume()
+        if (::autor.isInitialized) autor.reprendre()
         handler.post(rafraichir)
     }
 
@@ -748,6 +929,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == Autorisations.CODE) {
+            autor.suite()
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             lancer()
         } else {

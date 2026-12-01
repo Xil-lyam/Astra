@@ -73,6 +73,10 @@ object Regles {
     )
 
     val liste: List<Regle> = listOf(
+        Regle("fenetre_ouvrir", FenetresVocales.ouverture) { ctx, _, m ->
+            FenetresVocales.ouvrirDepuis(ctx, m.groupValues[1])
+        },
+        Regle("fenetre_fermer", FenetresVocales.fermeture) { _, _, _ -> FenetresVocales.fermerTout() },
         Regle("choix", Regex("^(?:(?:choisis|decide|decides|tranche)(?: pour moi)?|tu choisis|lequel (?:tu preferes|preferes tu|tu choisis|choisis tu))(?: entre)? (.+)$")) { _, _, m ->
             val opts = m.groupValues[1].split(Regex("\\s+ou bien\\s+|\\s+ou\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
             if (opts.size < 2) null else {
