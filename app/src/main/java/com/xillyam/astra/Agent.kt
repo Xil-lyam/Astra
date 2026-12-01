@@ -405,6 +405,12 @@ object Agent {
             Journal.ajouter("[root] " + repRoot)
             return repRoot
         }
+        // Pilote : retour, defiler, cliquer, taper... sur n'importe quelle appli (accessibilite), sans IA.
+        val repPilote = if (Banc.actif) null else try { Pilote.traiter(ctx, texte) } catch (e: Exception) { null }
+        if (repPilote != null) {
+            Journal.ajouter("[pilote] " + repPilote)
+            return repPilote
+        }
         // Code d'ecran dit a voix haute : on ne l'envoie jamais a l'IA.
         if (Regex("(mot de passe|code|pin)", RegexOption.IGNORE_CASE).containsMatchIn(texte) &&
             Regex("(écran|ecran|téléphone|telephone|déverrouill|deverrouill)", RegexOption.IGNORE_CASE).containsMatchIn(texte) &&
@@ -566,3 +572,4 @@ object Agent {
     }
 }
 // patch_vitesse applique
+// patch_pilote applique

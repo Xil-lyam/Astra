@@ -1140,6 +1140,143 @@ class AstraAccess : AccessibilityService() {
         return Pair(touches, entrer[0])
     }
 
+    // ---------- pilote : commandes vocales sur n'importe quelle appli ----------
+
+    fun nav(a: String): Boolean = when (a) {
+        "retour" -> performGlobalAction(GLOBAL_ACTION_BACK)
+        "accueil" -> performGlobalAction(GLOBAL_ACTION_HOME)
+        "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+        "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        "reglages" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+        else -> false
+    }
+
+    private fun glisser(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val p = android.graphics.Path()
+            p.moveTo(x1, y1)
+            p.lineTo(x2, y2)
+            val g = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(p, 0L, ms))
+                .build()
+            dispatchGesture(g, null, null)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // bas = true : on descend dans la page (le contenu monte).
+    fun defilerEcran(bas: Boolean): Boolean {
+        var meilleur: AccessibilityNodeInfo? = null
+        var surface = 0L
+        fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+            if (n == null || prof > 40) return
+            if (n.isScrollable && n.isVisibleToUser) {
+                val r = android.graphics.Rect()
+                n.getBoundsInScreen(r)
+                val s = r.width().toLong() * r.height()
+                if (s > surface) {
+                    surface = s
+                    meilleur = n
+                }
+            }
+            for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+        }
+        visite(racine(), 0)
+        val m = meilleur
+        if (m != null) {
+            val a = if (bas) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            if (m.performAction(a)) return true
+        }
+        val dm = resources.displayMetrics
+        val l = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        return if (bas) glisser(l / 2f, h * 0.72f, l / 2f, h * 0.30f, 350L)
+        else glisser(l / 2f, h * 0.30f, l / 2f, h * 0.72f, 350L)
+    }
+
+    fun cliquerLibelle(cible: String, long: Boolean): String {
+        val c = norm(cible)
+        if (c.isEmpty()) return "Sur quoi dois-je appuyer ?"
+        var best: AccessibilityNodeInfo? = null
+        var bs = 0
+        var bh = Int.MAX_VALUE
+        fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+            if (n == null || prof > 40) return
+            if (n.isVisibleToUser) {
+                val l = norm(libelle(n))
+                if (l.isNotEmpty()) {
+                    val sc = if (l == c) 4 else if (l.startsWith(c)) 3 else if (l.contains(c)) 2
+                        else if (l.length >= 4 && c.length >= 4 && c.contains(l)) 1 else 0
+                    if (sc > 0) {
+                        val r = android.graphics.Rect()
+                        n.getBoundsInScreen(r)
+                        if (sc > bs || (sc == bs && r.top < bh)) {
+                            best = n
+                            bs = sc
+                            bh = r.top
+                        }
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+        }
+        visite(racine(), 0)
+        val n = best ?: return "Je ne vois pas " + cible + " à l'écran."
+        if (long) {
+            return if (appuiLong(n)) "Appui long sur " + cible + "." else "Je n'arrive pas à faire un appui long sur " + cible + "."
+        }
+        if (cliquer(n)) return "J'appuie sur " + cible + "."
+        val r = android.graphics.Rect()
+        n.getBoundsInScreen(r)
+        return if (toucher(r.exactCenterX(), r.exactCenterY())) "J'appuie sur " + cible + "." else "Je n'arrive pas à appuyer sur " + cible + "."
+    }
+
+    private fun champActif(): AccessibilityNodeInfo? {
+        val r = racine() ?: return null
+        val f = try { r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (e: Exception) { null }
+        if (f != null && (saisie(f) || f.isEditable)) return f
+        return parcourir(r) { (saisie(it) || it.isEditable) && it.isVisibleToUser }
+    }
+
+    fun taper(texte: String, remplacer: Boolean): String {
+        val n = champActif() ?: return "Je ne vois pas de champ de texte à l'écran."
+        if (n.isPassword) return "Je n'écris pas dans un champ de mot de passe."
+        var actuel = ""
+        if (!remplacer) {
+            val indice = android.os.Build.VERSION.SDK_INT >= 26 && n.isShowingHintText
+            if (!indice) actuel = n.text?.toString() ?: ""
+        }
+        val nouveau = if (actuel.isEmpty()) texte else actuel + (if (actuel.endsWith(" ")) "" else " ") + texte
+        return if (ecrire(n, nouveau)) "C'est écrit." else "Je n'arrive pas à écrire dans ce champ."
+    }
+
+    fun effacerChamp(): String {
+        val n = champActif() ?: return "Je ne vois pas de champ de texte à l'écran."
+        val b = Bundle()
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+        return if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) "Champ vidé." else "Je n'arrive pas à vider ce champ."
+    }
+
+    fun validerChamp(): String {
+        val n = champActif()
+        if (n != null && android.os.Build.VERSION.SDK_INT >= 30 &&
+            n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) return "C'est validé."
+        val noms = setOf("rechercher", "search", "ok", "valider", "envoyer", "send", "go")
+        val b = parcourir(racine()) { x -> !saisie(x) && noms.contains(norm(libelle(x))) }
+        if (b != null && cliquer(b)) return "C'est validé."
+        return "Je n'ai pas pu valider."
+    }
+
+    fun lireEcran(): String {
+        val l = ArrayList<String>()
+        textes(racine(), l)
+        val u = l.map { it.trim() }.filter { it.length >= 2 }.distinct().take(25)
+        if (u.isEmpty()) return "Je ne vois pas de texte à l'écran."
+        return u.joinToString(". ").take(400)
+    }
+
     fun taperPin(pin: String, l: Int, h: Int): Boolean {
         Thread {
             // Pendant la saisie seulement, Astra a le droit de lire l'ecran de verrouillage.
@@ -1219,3 +1356,4 @@ class AstraAccess : AccessibilityService() {
 // patch_actions applique
 // patch_vitesse applique
 // patch_pin_vite applique
+// patch_pilote applique
