@@ -78,6 +78,7 @@ object Agent {
         "Pour une capture d'écran (screenshot), appelle capture_ecran. " +
         "Pour lire ou donner les derniers messages reçus (SMS, WhatsApp, Messenger), d'un contact nommé ou les plus récents si aucun nom n'est dit, appelle lire_messages. Jamais pour envoyer un message. " +
         "Si c'est une vraie question (savoir, explication, information), appelle demander_chatgpt avec la question bien formulée. " +
+        "Si la personne demande une action sur le téléphone ou dans une appli qu'aucun autre outil ne couvre (un réglage, une fonction d'une appli, parcourir des écrans, remplir un champ), appelle agir_ecran avec le but complet : Astra regarde l'écran et se débrouille seule, étape par étape. Jamais pour une question de savoir ni pour un ordre qu'un autre outil sait faire. " +
         "Si la personne dit de demander à Claude ou d'écrire dans Claude, appelle demander_claude à la place. " +
         "Pour un simple bonjour ou une discussion légère, réponds toi-même en 1 ou 2 phrases courtes, sans markdown ni emoji. " +
         "Contacts du téléphone : " + listeContacts(ctx) + ". " +
@@ -213,6 +214,9 @@ object Agent {
             JSONObject().put("pourcent", p("integer", "Opacité de 20 (très transparent) à 100 (opaque)")), listOf("pourcent")))
         .put(outil("fenetres_taille", "Réduit ou agrandit en même temps toutes les fenêtres flottantes ouvertes d'Astra (musique, photos, choix de morceau). Pour « rétrécis les fenêtres », « réduis les fenêtres », « agrandis les fenêtres », « zoome les fenêtres ».",
             JSONObject().put("action", p("string", "reduire ou agrandir")).put("pourcent", p("integer", "De combien en pourcentage, 20 si non précisé")), listOf("action")))
+        .put(outil("agir_ecran", "Astra regarde l'écran du téléphone et se débrouille seule, étape par étape, pour atteindre un but dans n'importe quelle appli ou réglage (ouvrir, cliquer, écrire, défiler). Pour une action qu'aucun autre outil ne couvre.",
+            JSONObject().put("but", p("string", "Le but complet à atteindre, avec tous les détails donnés par la personne")),
+            listOf("but")))
 
     private fun ressembleEchec(s: String): Boolean {
         val t = s.lowercase(Locale.FRENCH)
@@ -266,6 +270,7 @@ object Agent {
         Moi.noter(nom, a)
         PhrasesRatees.suite(ctx, nom)
         when (nom) {
+            "agir_ecran" -> return Autonome.demarrer(ctx, a.optString("but"))
             "musique_retirer" -> return Musique.retirerJson(ctx, a)
             "musique_doublons" -> return Musique.retirerDoublons()
             "musique_choisir" -> return Musique.choisirNumero(ctx, a.optInt("numero", 0))
@@ -404,6 +409,12 @@ object Agent {
         if (repRoot != null) {
             Journal.ajouter("[root] " + repRoot)
             return repRoot
+        }
+        // Autonome : confirmations, stop et « debrouille-toi : ... » (l'IA pilote l'ecran etape par etape).
+        val repAuto = if (Banc.actif) null else try { Autonome.reprise(ctx, texte) } catch (e: Exception) { null }
+        if (repAuto != null) {
+            Journal.ajouter("[autonome] " + repAuto)
+            return repAuto
         }
         // Pilote : retour, defiler, cliquer, taper... sur n'importe quelle appli (accessibilite), sans IA.
         val repPilote = if (Banc.actif) null else try { Pilote.traiter(ctx, texte) } catch (e: Exception) { null }
@@ -573,3 +584,4 @@ object Agent {
 }
 // patch_vitesse applique
 // patch_pilote applique
+// patch_autonome applique

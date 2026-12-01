@@ -14,3 +14,4 @@ backup_*/
 *.bak_*
 patch_*.py
 .sauv_pilote2/
+.sauv_autonome/

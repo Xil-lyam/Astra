@@ -1400,6 +1400,67 @@ class AstraAccess : AccessibilityService() {
         return "Je vois : " + u.joinToString(", ") + "."
     }
 
+    // ---------- autonome : l'IA voit l'ecran et agit par numero ----------
+    private var noeudsEcran: List<AccessibilityNodeInfo> = emptyList()
+
+    // Decrit l'ecran (appli, elements numerotes, textes). Retourne null si l'ecran est sensible (mot de passe...).
+    fun decrireEcran(): String? {
+        val r = racine() ?: return null
+        val noeuds = ArrayList<AccessibilityNodeInfo>()
+        val lignes = ArrayList<String>()
+        var sensible = false
+        fun visite(n: AccessibilityNodeInfo?, prof: Int) {
+            if (n == null || prof > 40 || noeuds.size >= 60) return
+            if (n.isPassword) sensible = true
+            if (n.isVisibleToUser && !n.isPassword) {
+                val edit = n.isEditable || saisie(n)
+                if (n.isClickable || n.isCheckable || edit) {
+                    val l = libelle(n).trim()
+                    if (l.isNotEmpty() || edit) {
+                        noeuds.add(n)
+                        val pre = if (edit) "[champ] " else if (n.isCheckable) (if (n.isChecked) "[coché] " else "[case] ") else ""
+                        lignes.add(noeuds.size.toString() + ". " + pre + (if (l.isEmpty()) "(sans nom)" else l.take(40)))
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) visite(n.getChild(i), prof + 1)
+        }
+        visite(r, 0)
+        if (sensible) return null
+        noeudsEcran = noeuds
+        val t = ArrayList<String>()
+        textes(r, t)
+        val vu = t.map { it.trim() }.filter { it.length >= 2 }.distinct().take(30).joinToString(" | ") { it.take(80) }
+        if (Regex("mot de passe|code pin|cvv|numero de carte|iban").containsMatchIn(norm(vu))) return null
+        return "Appli : " + (r.packageName ?: "?") + "\nÉléments :\n" + (if (lignes.isEmpty()) "(aucun)" else lignes.joinToString("\n")) + "\nTexte visible : " + vu
+    }
+
+    fun libelleIndex(i: Int): String {
+        val n = noeudsEcran.getOrNull(i - 1) ?: return ""
+        return libelle(n).trim()
+    }
+
+    fun cliquerIndex(i: Int, long: Boolean): Boolean {
+        val n = noeudsEcran.getOrNull(i - 1) ?: return false
+        if (long) return appuiLong(n)
+        if (cliquer(n)) return true
+        val r = android.graphics.Rect()
+        n.getBoundsInScreen(r)
+        return toucher(r.exactCenterX(), r.exactCenterY())
+    }
+
+    fun taperIndex(i: Int, texte: String, valider: Boolean): String {
+        val n = noeudsEcran.getOrNull(i - 1) ?: return "numéro invalide"
+        if (n.isPassword) return "champ de mot de passe refusé"
+        n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (!ecrire(n, texte)) return "écriture impossible"
+        if (valider) {
+            try { Thread.sleep(400L) } catch (e: Exception) { }
+            validerChamp()
+        }
+        return "écrit"
+    }
+
     fun taperPin(pin: String, l: Int, h: Int): Boolean {
         Thread {
             // Pendant la saisie seulement, Astra a le droit de lire l'ecran de verrouillage.
@@ -1481,3 +1542,4 @@ class AstraAccess : AccessibilityService() {
 // patch_pin_vite applique
 // patch_pilote applique
 // patch_pilote2 applique
+// patch_autonome applique
