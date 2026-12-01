@@ -62,9 +62,14 @@ class AstraAccess : AccessibilityService() {
         val b = Bundle()
         b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t)
         n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
-        Thread.sleep(350)
-        n.refresh()
         val debut = norm(t).take(8)
+        val finEcrire = System.currentTimeMillis() + 450L
+        while (System.currentTimeMillis() < finEcrire) {
+            Thread.sleep(40)
+            n.refresh()
+            if (norm(n.text?.toString() ?: "").startsWith(debut)) break
+        }
+        n.refresh()
         if (norm(n.text?.toString() ?: "").startsWith(debut)) return true
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -84,7 +89,7 @@ class AstraAccess : AccessibilityService() {
         while (System.currentTimeMillis() < fin) {
             val r = f()
             if (r != null) return r
-            Thread.sleep(120)
+            Thread.sleep(40)
         }
         return null
     }
@@ -124,7 +129,7 @@ class AstraAccess : AccessibilityService() {
         val fin = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < fin) {
             if (enMessenger()) return true
-            Thread.sleep(120)
+            Thread.sleep(40)
         }
         return false
     }
@@ -172,7 +177,7 @@ class AstraAccess : AccessibilityService() {
             return null
         }
         val ok = cliquer(b)
-        Thread.sleep(1500)
+        Thread.sleep(700)
         val champ = attendre(6000) { parcourir(racine()) { saisie(it) || it.isEditable } }
         Journal.ajouter("[meta] clic=" + ok + " champ=" + (champ != null))
         return champ
@@ -276,9 +281,9 @@ class AstraAccess : AccessibilityService() {
             if (b != null) {
                 if (bs == 4) return choisi(b, bs)
                 if (premier == 0L) premier = System.currentTimeMillis()
-                if (System.currentTimeMillis() - premier > 1800) return choisi(b, bs)
+                if (System.currentTimeMillis() - premier > 900) return choisi(b, bs)
             }
-            Thread.sleep(150)
+            Thread.sleep(50)
         }
         return null
     }
@@ -309,13 +314,13 @@ class AstraAccess : AccessibilityService() {
             } catch (e: Exception) { }
             if (!attendreMessenger(10000)) return diag("Messenger ne s'est pas ouvert.")
         }
-        Thread.sleep(1200)
+        Thread.sleep(550)
 
         val direct: AccessibilityNodeInfo? = null
         if (direct != null) vue("MESSENGER")
         if (direct != null && cliquer(direct)) {
             Journal.ajouter("[liste] conversation ouverte")
-            Thread.sleep(1500)
+            Thread.sleep(700)
         } else {
         retourAccueilMessenger()
         val champ = ouvrirMeta()
@@ -323,19 +328,19 @@ class AstraAccess : AccessibilityService() {
             ?: attendre(2500) { parcourir(racine()) { saisie(it) } }
             ?: return diag("Je ne trouve pas la recherche.")
         ecrire(champ, contact)
-        Thread.sleep(1200)
+        Thread.sleep(550)
 
         val res = meilleurResultat(cible, mot, 7000, bas(champ))
             ?: return diag("Je ne trouve pas " + contact + " dans Messenger.")
         vue("MESSENGER")
         cliquer(res)
-        Thread.sleep(1500)
+        Thread.sleep(700)
         }
 
         val zone = attendre(8000) { parcourir(racine()) { n -> (saisie(n) || n.isEditable) && norm(n.text?.toString() ?: "") != cible } }
             ?: return diag("Je ne trouve pas la zone de message.")
         if (!ecrire(zone, message)) return diag("Je n'ai pas pu écrire le message dans Messenger.")
-        Thread.sleep(600)
+        Thread.sleep(250)
 
         val env = attendre(6000) { parcourir(racine()) { n -> boutonEnvoyerMessenger(n) } }
             ?: return diag("Je ne trouve pas le bouton Envoyer.")
@@ -526,24 +531,24 @@ class AstraAccess : AccessibilityService() {
         val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
 
         whatsappPret() ?: return diag("WhatsApp ne s'est pas ouvert.")
-        Thread.sleep(1200)
+        Thread.sleep(550)
 
         val bouton = attendre(5000) { parcourir(racine()) { barreRecherche(it) } }
         if (bouton != null) cliquer(bouton)
         val champ = attendre(5000) { parcourir(racine()) { saisie(it) } }
             ?: return diag("Je ne trouve pas la recherche WhatsApp.")
         ecrire(champ, contact)
-        Thread.sleep(1200)
+        Thread.sleep(550)
 
         val res = meilleurResultat(cible, mot, 8000, bas(champ)) ?: return diag("Je ne trouve pas " + contact + " dans WhatsApp.")
         vue("WHATSAPP")
         cliquer(res)
-        Thread.sleep(1500)
+        Thread.sleep(700)
 
         val zone = attendre(8000) { parcourir(racine()) { n -> (saisie(n) || n.isEditable) && norm(n.text?.toString() ?: "") != cible } }
             ?: return diag("Je ne trouve pas la zone de message WhatsApp.")
         if (!ecrire(zone, message)) return diag("Je n'arrive pas à écrire dans WhatsApp.")
-        Thread.sleep(500)
+        Thread.sleep(200)
 
         val env = attendre(4000) {
             parcourir(racine()) { n ->
@@ -573,14 +578,14 @@ class AstraAccess : AccessibilityService() {
         while (System.currentTimeMillis() < fin) {
             val v = lireVues()
             if (v != null) return v
-            Thread.sleep(500)
+            Thread.sleep(200)
         }
         return null
     }
 
     fun vuesStatut(): String {
         whatsappPret() ?: return diag("WhatsApp ne s'est pas ouvert.")
-        Thread.sleep(2000)
+        Thread.sleep(900)
 
         val onglet = attendre(6000) {
             parcourir(racine()) { n ->
@@ -589,7 +594,7 @@ class AstraAccess : AccessibilityService() {
             }
         } ?: return diag("Je ne trouve pas l'onglet des statuts.")
         cliquer(onglet)
-        Thread.sleep(1500)
+        Thread.sleep(700)
 
         val mon = attendre(5000) {
             parcourir(racine()) { n ->
@@ -598,7 +603,7 @@ class AstraAccess : AccessibilityService() {
             }
         } ?: return diag("Je ne trouve pas Mon statut.")
         cliquer(mon)
-        Thread.sleep(1200)
+        Thread.sleep(550)
 
         var v = attendreVues(5000)
         if (v == null) {
@@ -608,7 +613,7 @@ class AstraAccess : AccessibilityService() {
             }
             if (b != null) {
                 cliquer(b)
-                Thread.sleep(1200)
+                Thread.sleep(550)
                 v = attendreVues(4000)
             }
         }
@@ -683,7 +688,7 @@ class AstraAccess : AccessibilityService() {
         if (cible.isEmpty()) return "Je n'ai pas compris le nom."
         val mot = cible.split(" ").firstOrNull { it.length >= 3 } ?: cible
         paquetPret(pkg) ?: return diag("L'écran de partage ne s'est pas ouvert.")
-        Thread.sleep(1200)
+        Thread.sleep(550)
         var champ = attendre(2500) { parcourir(racine()) { saisie(it) } }
         if (champ == null) {
             val b = attendre(4000) {
@@ -697,12 +702,12 @@ class AstraAccess : AccessibilityService() {
         }
         if (champ == null) return diag("Je ne trouve pas la recherche du partage.")
         ecrire(champ, contact)
-        Thread.sleep(1200)
+        Thread.sleep(550)
         val res = attendre(6000) {
             parcourir(racine()) { n -> !saisie(n) && !n.isEditable && correspond(libelle(n), cible, mot) }
         } ?: return diag("Je ne trouve pas " + contact + " dans le partage.")
         cliquer(res)
-        Thread.sleep(900)
+        Thread.sleep(400)
         // WhatsApp demande souvent deux appuis : le contact choisi, puis l'apercu de la photo.
         var envois = 0
         while (envois < 3) {
@@ -710,7 +715,7 @@ class AstraAccess : AccessibilityService() {
             if (env == null) break
             cliquer(env)
             envois++
-            Thread.sleep(1100)
+            Thread.sleep(500)
         }
         if (envois == 0) return diag("Je ne trouve pas le bouton Envoyer.")
         Journal.ajouter("[photo] " + envois + " appui(s) sur Envoyer")
@@ -1212,3 +1217,4 @@ class AstraAccess : AccessibilityService() {
 }
 
 // patch_actions applique
+// patch_vitesse applique

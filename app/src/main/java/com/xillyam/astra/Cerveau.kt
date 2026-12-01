@@ -158,7 +158,6 @@ object Cerveau {
             val flux = if (code in 200..299) h.inputStream else h.errorStream
             val rep = flux?.bufferedReader()?.use { it.readText() } ?: ""
             val ra = h.getHeaderField("Retry-After")?.trim()?.toLongOrNull() ?: -1L
-            h.disconnect()
             Reponse(code, rep, ra)
         } catch (e: Exception) {
             Reponse(-1, e.javaClass.simpleName, -1L)
@@ -251,3 +250,4 @@ object Cerveau {
         bloque = (dernierCode == 429); return Resultat(dernierCode, derniereRep, "")
     }
 }
+// patch_vitesse applique

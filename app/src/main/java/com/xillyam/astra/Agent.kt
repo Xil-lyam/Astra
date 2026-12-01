@@ -491,7 +491,7 @@ object Agent {
         val corps = JSONObject().put("model", MODELE).put("messages", msgs)
             .put("tools", outils()).put("tool_choice", "auto").put("temperature", 0.1).put("reasoning_effort", "low")
 
-        val res = Cerveau.appeler(ctx, corps, 6000, 12000)
+        val res = Cerveau.appeler(ctx, corps, 4000, 8000)
         val code = res.code
         val rep = res.rep
         if (code == -1) {
@@ -543,7 +543,7 @@ object Agent {
                     Etat.finir(k, s)
                     if (calls.length() == 1 && !ressembleEchec(s)) Appris.apprendre(texte, nom, args, s)
                     if (calls.length() == 1 && !ressembleEchec(s)) { try { Accent.apres(ctx, texte, nom, args) } catch (e: Exception) { } }
-                    if (k < n - 1) Thread.sleep(700)
+                    if (k < n - 1) Thread.sleep(150)
                 }
                 if (calls.length() > MAX) sorties.add("Je n'ai fait que les " + MAX + " premières.")
                 reponse = sorties.joinToString(" ")
@@ -565,3 +565,4 @@ object Agent {
         return final
     }
 }
+// patch_vitesse applique

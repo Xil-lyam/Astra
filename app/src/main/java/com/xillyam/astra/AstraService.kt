@@ -128,7 +128,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             return
         }
         tts?.setLanguage(Locale.FRENCH)
-        tts?.setSpeechRate(1.15f)
+        tts?.setSpeechRate(1.25f)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { Etat.parle = true }
             override fun onDone(utteranceId: String?) { finirParole() }
@@ -294,7 +294,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
                 if (enParole) {
                     pcm.write(octets)
                     duree++
-                    if (silence >= 8 || duree >= 150) {
+                    if (silence >= 6 || duree >= 150) {
                         val donnees = pcm.toByteArray()
                         pcm.reset()
                         enParole = false
@@ -596,3 +596,4 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
         return contenu
     }
 }
+// patch_vitesse applique
