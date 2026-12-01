@@ -88,6 +88,7 @@ class MainActivity : Activity() {
         elevation = dp(7).toFloat()
         letterSpacing = 0.08f
         isAllCaps = true
+        background = CoinCoupe(Color.parseColor("#16365A"), Color.parseColor("#07142A"), Color.parseColor("#7FB4E6"), dp(10).toFloat(), dp(1).toFloat())
         setOnClickListener { action() }
         setOnTouchListener { v, e ->
             when (e.actionMasked) {
@@ -111,6 +112,7 @@ class MainActivity : Activity() {
             hud.maj(txt)
             synchroniser()
             reacteur.actif = Journal.actif
+            Jarvis.mode = if (!Journal.actif) 0 else if (Etat.parle) 3 else if (Etat.reflechit) 2 else 1
             val voirTaches = Etat.visibles()
             taches.visibility = if (voirTaches) View.VISIBLE else View.GONE
             defil.visibility = if (voirTaches) View.GONE else View.VISIBLE
@@ -575,6 +577,7 @@ class MainActivity : Activity() {
         reacteur = ReactorView(this)
         hud = HudView(this)
         val cadre = FrameLayout(this)
+        cadre.addView(JarvisAnneaux(this), FrameLayout.LayoutParams(dp(340), dp(340), Gravity.CENTER))
         cadre.addView(reacteur, FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER))
         cadre.addView(hud, FrameLayout.LayoutParams(-1, -1))
         globe = GlobeView(this)
@@ -636,6 +639,7 @@ class MainActivity : Activity() {
                 setStroke(dp(1), Color.parseColor("#2A6FB0"))
                 cornerRadius = dp(16).toFloat()
             }
+            background = CoinCoupe(Color.argb(225, 3, 13, 21), Color.argb(225, 4, 18, 30), Color.parseColor("#2A8FD0"), dp(14).toFloat(), dp(1).toFloat())
             clipToPadding = false
             isFillViewport = true
             addView(journal)
@@ -893,6 +897,7 @@ class MainActivity : Activity() {
             setOnClickListener { fermerPanneau() }
         }
 
+        racine.addView(JarvisFond(this), FrameLayout.LayoutParams(-1, -1))
         racine.addView(CadreView(this), FrameLayout.LayoutParams(-1, -1))
         racine.addView(colonne, FrameLayout.LayoutParams(-1, -1))
         couche = FrameLayout(this)
@@ -900,6 +905,10 @@ class MainActivity : Activity() {
         Photos.ecouteur = { runOnUiThread { synchroPhotos() } }
         racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
         racine.addView(panneau, FrameLayout.LayoutParams(dp(290), -1))
+        if (!Jarvis.bootJoue) {
+            Jarvis.bootJoue = true
+            racine.addView(JarvisBoot(this, racine), FrameLayout.LayoutParams(-1, -1))
+        }
         setContentView(racine)
         autor = Autorisations(this)
         autor.demarrer()

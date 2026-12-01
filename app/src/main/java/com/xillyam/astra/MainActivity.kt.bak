@@ -909,11 +909,29 @@ class MainActivity : Activity() {
         super.onResume()
         if (::autor.isInitialized) autor.reprendre()
         handler.post(rafraichir)
+        demandeFenetre()
     }
 
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(rafraichir)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        demandeFenetre()
+    }
+
+    private fun demandeFenetre() {
+        val i = this.intent ?: return
+        val quoi = i.getStringExtra("fenetre") ?: return
+        i.removeExtra("fenetre")
+        when (quoi) {
+            "parametres" -> ouvrirPanneau()
+            "cerveau" -> if (!EntrainementFenetre.ouvrir(this))
+                Toast.makeText(this, "Autorise l'affichage par-dessus les autres applications, puis rouvre", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun demarrerService() {
