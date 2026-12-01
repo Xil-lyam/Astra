@@ -373,7 +373,7 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
             }
         }
         val localSeul = loc.isNotBlank() && Messagerie.etape == 0 && Interprete.langue == null &&
-            (Banc.reconnu(loc) || Mode.eco(this) || (loc.trim().split(Regex("\\s+")).size <= 5 && an?.douteux != true))
+            (Banc.reconnu(loc) || Mode.eco(this) || true)
         val brut = if (localSeul) loc else if (Mode.eco(this)) loc else try { transcrire(pcm) } catch (e: Exception) { "" }
         val secours = if (brut.isBlank() && !localSeul) (try { Local.texte(pcm) ?: "" } catch (e: Exception) { "" }) else ""
         if (secours.isNotBlank()) Journal.ajouter("(Whisper indisponible, écoute locale)")
@@ -598,3 +598,4 @@ class AstraService : Service(), TextToSpeech.OnInitListener {
 }
 // patch_vitesse applique
 // patch_voix applique
+// patch_voix_local applique

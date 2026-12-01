@@ -23,6 +23,7 @@ object Local {
     fun pret(): Boolean = modele != null
 
     fun charger(ctx: Context) {
+        appCtx = ctx.applicationContext
         if (modele != null || enCours) return
         enCours = true
         Thread {
@@ -67,6 +68,99 @@ object Local {
             }
         }
         tmp.delete()
+    }
+
+    @Volatile private var appCtx: Context? = null
+    private var gram: String? = null
+    private var gramT = 0L
+
+    // Mots des ordres d'Astra (completes par ton corpus et tes contacts).
+    private const val MOTS_FIXES = "ouvre ouvrir ferme fermer appelle appeler envoie envoyer écris écrire message messages " +
+        "whatsapp messenger sms photo photos vidéo musique lampe torche allume allumer éteins éteindre volume luminosité " +
+        "minuteur alarme heure date batterie wifi bluetooth capture écran prends prendre mets mettre joue jouer pause " +
+        "suivant précédent arrête stop astra claude chatgpt banc essai essais lance lancer prépare garde copie " +
+        "quelle quel est il la le les un une de du des au et sur dans pour avec ma mon mes ton ta tes " +
+        "secondes minutes minute seconde heures demain aujourd hui plus moins fort bas haut " +
+        "zéro un deux trois quatre cinq six sept huit neuf dix vingt trente quarante cinquante soixante cent mille"
+
+    private fun grammaire(): String? {
+        val now = System.currentTimeMillis()
+        gram?.let { if (now - gramT < 600000L) return it }
+        val ctx = appCtx ?: return null
+        val mots = LinkedHashSet<String>()
+        for (w in MOTS_FIXES.split(" ")) if (w.isNotEmpty()) mots.add(w)
+        try {
+            val f = File(File(ctx.filesDir, "entrainement"), "corpus.tsv")
+            if (f.exists()) {
+                val cpt = HashMap<String, Int>()
+                f.forEachLine { l ->
+                    val p = l.split("\t", limit = 5)
+                    if (p.size == 5) for (w in p[4].lowercase().split(Regex("[^\\p{L}]+"))) {
+                        if (w.length >= 2) cpt[w] = (cpt[w] ?: 0) + 1
+                    }
+                }
+                cpt.entries.filter { it.value >= 2 }.sortedByDescending { it.value }.take(400).forEach { mots.add(it.key) }
+            }
+        } catch (e: Exception) { }
+        try {
+            for (n in Noms.liste(ctx)) for (w in n.toString().lowercase().split(Regex("[^\\p{L}]+"))) {
+                if (w.length >= 2) mots.add(w)
+            }
+        } catch (e: Exception) { }
+        val arr = org.json.JSONArray()
+        for (w in mots.take(700)) arr.put(w)
+        arr.put("[unk]")
+        gram = arr.toString()
+        gramT = now
+        return gram
+    }
+
+    private fun nrm(t: String): String =
+        java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("[^a-z]"), "")
+
+    private fun lev(a: String, b: String): Int {
+        var prec = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cout = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(prec[j] + 1, cur[j - 1] + 1, prec[j - 1] + cout)
+            }
+            prec = cur
+        }
+        return prec[b.length]
+    }
+
+    // 2e ecoute limitee aux mots connus. Gardee seulement si elle ressemble a la 1re (sinon : pas d'ordre invente).
+    private fun grammaireTexte(m: Model, pcm: ByteArray, principal: String): String? {
+        try {
+            val gr = grammaire() ?: return null
+            val r = Recognizer(m, 16000.0f, gr)
+            val sb = StringBuilder()
+            try {
+                var i = 0
+                while (i < pcm.size) {
+                    val n = minOf(4000, pcm.size - i)
+                    if (r.acceptWaveForm(pcm.copyOfRange(i, i + n), n)) {
+                        sb.append(JSONObject(r.result).optString("text")).append(' ')
+                    }
+                    i += n
+                }
+                sb.append(JSONObject(r.finalResult).optString("text"))
+            } finally {
+                r.close()
+            }
+            val t = sb.toString().trim()
+            if (t.isEmpty() || t.contains("[unk]")) return null
+            val a = nrm(principal)
+            val b = nrm(t)
+            if (a.isEmpty() || b.isEmpty()) return null
+            val l = maxOf(a.length, b.length)
+            return if (lev(a, b) > l * 0.55) null else t
+        } catch (e: Throwable) {
+            return null
+        }
     }
 
     // Reglages de confiance (a calibrer avec les lignes « [vosk] » du journal).
@@ -136,6 +230,10 @@ object Local {
                 if (t.isNotEmpty() && !textes.contains(t)) textes.add(t)
             }
             if (textes.isEmpty()) textes.add("")
+            if (ecart < SEUIL_ECART || minMot < SEUIL_MOT) {
+                val g = grammaireTexte(m, pcm, textes[0])
+                if (g != null && !textes.contains(g)) textes.add(0, g)
+            }
             Agent.alt = textes.drop(1); Agent.altT = System.currentTimeMillis()
             return Analyse(textes, ecart, minMot, if (nSeg > 0) score / nSeg else 0.0)
         } finally {
@@ -164,3 +262,4 @@ object Local {
         return sb.toString().trim()
     }
 }
+// patch_voix_local applique
