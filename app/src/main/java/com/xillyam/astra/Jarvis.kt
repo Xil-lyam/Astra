@@ -723,8 +723,9 @@ class JarvisJauges(c: Context) : View(c) {
     }
 
     override fun onDraw(cv: Canvas) {
-        if (!Jarvis.jauges) {
-            postInvalidateDelayed(500L)
+        // ANCIENNES_JAUGES_OFF : les panneaux HUD affichent déjà BAT, RAM, heure, réseau et mode
+        if (true) {
+            postInvalidateDelayed(1000L)
             return
         }
         val now = System.currentTimeMillis()
