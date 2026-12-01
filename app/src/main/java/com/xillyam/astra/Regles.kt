@@ -73,6 +73,7 @@ object Regles {
     )
 
     val liste: List<Regle> = listOf(
+        *ModifsVoix.regles.toTypedArray(),
         Regle("fenetre_ouvrir", FenetresVocales.ouverture) { ctx, _, m ->
             FenetresVocales.ouvrirDepuis(ctx, m.groupValues[1])
         },

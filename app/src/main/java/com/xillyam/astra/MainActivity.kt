@@ -113,7 +113,7 @@ class MainActivity : Activity() {
             synchroniser()
             reacteur.actif = Journal.actif
             Jarvis.mode = if (!Journal.actif) 0 else if (Etat.parle) 3 else if (Etat.reflechit) 2 else 1
-            etat.setTextColor(if (Jarvis.mode == 0) Color.parseColor("#FF8A70") else Color.parseColor("#9ED8FF"))
+            etat.setTextColor(if (Jarvis.mode == 0) Color.parseColor("#FF8A70") else Jarvis.clair())
             val voirTaches = Etat.visibles()
             taches.visibility = if (voirTaches) View.VISIBLE else View.GONE
             defil.visibility = if (voirTaches) View.GONE else View.VISIBLE

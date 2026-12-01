@@ -42,13 +42,71 @@ object Jarvis {
     var bootJoue = false
     val CYAN: Int = Color.parseColor("#38BDFF")
 
-    fun couleur(): Int = when (mode) {
-        0 -> Color.parseColor("#FF5A3C")
-        3 -> Color.parseColor("#BFF3FF")
-        else -> CYAN
+    // Réglages d'apparence modifiables à la voix (sauvegardés)
+    var theme: Int = CYAN
+    var vit = 1f
+    var intensite = 1f
+    var jauges = true
+    var grille = true
+    var radar = true
+    var donnees = true
+    var anneaux = true
+    var coins = true
+    var impulsion = true
+    private var charge = false
+
+    fun charger(ctx: Context) {
+        if (charge) return
+        charge = true
+        try {
+            val p = ctx.applicationContext.getSharedPreferences("astra_style", Context.MODE_PRIVATE)
+            theme = p.getInt("theme", CYAN)
+            vit = p.getFloat("vit", 1f)
+            intensite = p.getFloat("intensite", 1f)
+            jauges = p.getBoolean("jauges", true)
+            grille = p.getBoolean("grille", true)
+            radar = p.getBoolean("radar", true)
+            donnees = p.getBoolean("donnees", true)
+            anneaux = p.getBoolean("anneaux", true)
+            coins = p.getBoolean("coins", true)
+            impulsion = p.getBoolean("impulsion", true)
+        } catch (e: Exception) { }
     }
 
-    fun vitesse(): Float = when (mode) {
+    fun sauver(ctx: Context) {
+        try {
+            ctx.applicationContext.getSharedPreferences("astra_style", Context.MODE_PRIVATE).edit()
+                .putInt("theme", theme).putFloat("vit", vit).putFloat("intensite", intensite)
+                .putBoolean("jauges", jauges).putBoolean("grille", grille).putBoolean("radar", radar)
+                .putBoolean("donnees", donnees).putBoolean("anneaux", anneaux).putBoolean("coins", coins)
+                .putBoolean("impulsion", impulsion).apply()
+        } catch (e: Exception) { }
+    }
+
+    fun reinitialiser() {
+        theme = CYAN; vit = 1f; intensite = 1f
+        jauges = true; grille = true; radar = true; donnees = true; anneaux = true; coins = true; impulsion = true
+    }
+
+    /** Applique l'intensité globale à une opacité (0..255). */
+    fun a(x: Int): Int = (x * intensite).toInt().coerceIn(0, 255)
+
+    fun melange(c1: Int, c2: Int, k: Float): Int = Color.rgb(
+        (Color.red(c1) * (1f - k) + Color.red(c2) * k).toInt().coerceIn(0, 255),
+        (Color.green(c1) * (1f - k) + Color.green(c2) * k).toInt().coerceIn(0, 255),
+        (Color.blue(c1) * (1f - k) + Color.blue(c2) * k).toInt().coerceIn(0, 255)
+    )
+
+    /** Version claire de la couleur du thème (textes). */
+    fun clair(): Int = melange(theme, Color.WHITE, 0.5f)
+
+    fun couleur(): Int = when (mode) {
+        0 -> Color.parseColor("#FF5A3C")
+        3 -> melange(theme, Color.WHITE, 0.65f)
+        else -> theme
+    }
+
+    fun vitesse(): Float = vit * when (mode) {
         0 -> 0.15f
         1 -> 1f
         2 -> 2.4f
@@ -67,7 +125,7 @@ object Jarvis {
                 coul = Color.parseColor("#FFC44D")
                 gras = l.indexOf(':') + 1
             } else if (l.startsWith("Astra :") || l.startsWith("Astra:")) {
-                coul = Color.parseColor("#8FE8FF")
+                coul = clair()
                 gras = l.indexOf(':') + 1
             }
             sb.append(l)
@@ -106,23 +164,23 @@ object Jarvis {
 class JarvisFond(c: Context) : View(c) {
     private val d = c.resources.displayMetrics.density
     private val pScan = Paint()
+    private val pGrille = Paint()
     private val pLigne = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.5f * d }
     private val pCoin = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f * d
-        color = Color.argb(170, 56, 189, 255)
         strokeCap = Paint.Cap.SQUARE
     }
     private val pTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
         textSize = 8f * d
-        color = Color.argb(48, 120, 210, 255)
     }
     private val pPulse = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * d
     }
     private var grille: Bitmap? = null
+    private var grilleCol = 0
     private val lignes = Array(26) { hex() }
     private var dernier = SystemClock.uptimeMillis()
     private var maj = 0L
@@ -130,29 +188,34 @@ class JarvisFond(c: Context) : View(c) {
     private var pulse = 0f
     private val hauteurScan = 70f * d
 
+    init { Jarvis.charger(c) }
+
     private fun hex(): String {
         val s = StringBuilder()
         for (i in 0 until 6) s.append("0123456789ABCDEF"[(Math.random() * 16).toInt()])
         return s.toString()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        super.onSizeChanged(w, h, ow, oh)
+    /** (Re)construit la grille et le dégradé du radar dans la couleur du thème. */
+    private fun construire() {
+        grilleCol = Jarvis.theme
         pScan.shader = LinearGradient(0f, 0f, 0f, hauteurScan,
-            Color.TRANSPARENT, Color.argb(50, 56, 189, 255), Shader.TileMode.CLAMP)
+            Color.TRANSPARENT, al(Jarvis.theme, 50), Shader.TileMode.CLAMP)
         grille?.recycle()
         grille = null
+        val w = width
+        val h = height
         if (w <= 0 || h <= 0) return
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val cv = Canvas(bmp)
         val trait = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 1f
-            color = Color.argb(26, 56, 189, 255)
+            color = al(Jarvis.theme, 26)
         }
         val plein = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.argb(14, 56, 189, 255)
+            color = al(Jarvis.theme, 14)
         }
         val rayon = 26f * d
         val larg = (Math.sqrt(3.0) * rayon).toFloat()
@@ -165,9 +228,9 @@ class JarvisFond(c: Context) : View(c) {
             while (x < w + larg) {
                 chemin.reset()
                 for (k in 0 until 6) {
-                    val a = Math.toRadians(60.0 * k + 30.0)
-                    val px = x + (rayon * cos(a)).toFloat()
-                    val py = y + (rayon * sin(a)).toFloat()
+                    val ang = Math.toRadians(60.0 * k + 30.0)
+                    val px = x + (rayon * cos(ang)).toFloat()
+                    val py = y + (rayon * sin(ang)).toFloat()
                     if (k == 0) chemin.moveTo(px, py) else chemin.lineTo(px, py)
                 }
                 chemin.close()
@@ -181,6 +244,11 @@ class JarvisFond(c: Context) : View(c) {
         grille = bmp
     }
 
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        construire()
+    }
+
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -189,55 +257,69 @@ class JarvisFond(c: Context) : View(c) {
         dernier = now
         val v = Jarvis.vitesse()
         val col = Jarvis.couleur()
+        if (Jarvis.theme != grilleCol) construire()
 
-        grille?.let { cv.drawBitmap(it, 0f, 0f, null) }
+        if (Jarvis.grille) {
+            grille?.let {
+                pGrille.alpha = Jarvis.a(255)
+                cv.drawBitmap(it, 0f, 0f, pGrille)
+            }
+        }
 
         // Balayage radar du haut vers le bas
-        scan = (scan + dt * 0.00018f * (0.6f + v * 0.4f)) % 1f
-        val y = scan * h
-        cv.save()
-        cv.translate(0f, y - hauteurScan)
-        cv.drawRect(0f, 0f, w, hauteurScan, pScan)
-        cv.restore()
-        pLigne.color = col
-        pLigne.alpha = 70
-        cv.drawLine(0f, y, w, y, pLigne)
+        if (Jarvis.radar) {
+            scan = (scan + dt * 0.00018f * (0.6f + v * 0.4f)) % 1f
+            val y = scan * h
+            pScan.alpha = Jarvis.a(255)
+            cv.save()
+            cv.translate(0f, y - hauteurScan)
+            cv.drawRect(0f, 0f, w, hauteurScan, pScan)
+            cv.restore()
+            pLigne.color = col
+            pLigne.alpha = Jarvis.a(70)
+            cv.drawLine(0f, y, w, y, pLigne)
+        }
 
         // Impulsion qui part du réacteur
-        if (Jarvis.mode != 0) {
+        if (Jarvis.impulsion && Jarvis.mode != 0) {
             pulse = (pulse + dt * 0.00035f * v) % 1f
             pPulse.color = col
-            pPulse.alpha = ((1f - pulse) * 70f).toInt()
+            pPulse.alpha = Jarvis.a(((1f - pulse) * 70f).toInt())
             cv.drawCircle(w / 2f, 260f * d, pulse * w * 0.95f, pPulse)
         }
 
         // Coins de visée
-        pCoin.color = col
-        pCoin.alpha = 170
-        val m = 8f * d
-        val l = 22f * d
-        cv.drawLine(m, m, m + l, m, pCoin); cv.drawLine(m, m, m, m + l, pCoin)
-        cv.drawLine(w - m, m, w - m - l, m, pCoin); cv.drawLine(w - m, m, w - m, m + l, pCoin)
-        cv.drawLine(m, h - m, m + l, h - m, pCoin); cv.drawLine(m, h - m, m, h - m - l, pCoin)
-        cv.drawLine(w - m, h - m, w - m - l, h - m, pCoin); cv.drawLine(w - m, h - m, w - m, h - m - l, pCoin)
+        if (Jarvis.coins) {
+            pCoin.color = col
+            pCoin.alpha = Jarvis.a(170)
+            val m = 8f * d
+            val l = 22f * d
+            cv.drawLine(m, m, m + l, m, pCoin); cv.drawLine(m, m, m, m + l, pCoin)
+            cv.drawLine(w - m, m, w - m - l, m, pCoin); cv.drawLine(w - m, m, w - m, m + l, pCoin)
+            cv.drawLine(m, h - m, m + l, h - m, pCoin); cv.drawLine(m, h - m, m, h - m - l, pCoin)
+            cv.drawLine(w - m, h - m, w - m - l, h - m, pCoin); cv.drawLine(w - m, h - m, w - m, h - m - l, pCoin)
+        }
 
         // Colonnes de données qui défilent sur les bords
-        if (now - maj > 140L) {
-            lignes[(Math.random() * lignes.size).toInt()] = hex()
-            maj = now
-        }
-        val hl = 14f * d
-        val pos = now * 0.015f * (0.4f + 0.3f * v)
-        val base = (pos / hl).toInt()
-        val off = pos % hl
-        val n = (h / hl).toInt() + 1
-        for (i in 0..n) {
-            val s = lignes[(i + base) % lignes.size]
-            val yy = i * hl - off
-            pTxt.textAlign = Paint.Align.LEFT
-            cv.drawText(s, 3f * d, yy, pTxt)
-            pTxt.textAlign = Paint.Align.RIGHT
-            cv.drawText(s, w - 3f * d, yy, pTxt)
+        if (Jarvis.donnees) {
+            if (now - maj > 140L) {
+                lignes[(Math.random() * lignes.size).toInt()] = hex()
+                maj = now
+            }
+            pTxt.color = al(Jarvis.clair(), Jarvis.a(48))
+            val hl = 14f * d
+            val pos = now * 0.015f * (0.4f + 0.3f * v)
+            val base = (pos / hl).toInt()
+            val off = pos % hl
+            val n = (h / hl).toInt() + 1
+            for (i in 0..n) {
+                val s = lignes[(i + base) % lignes.size]
+                val yy = i * hl - off
+                pTxt.textAlign = Paint.Align.LEFT
+                cv.drawText(s, 3f * d, yy, pTxt)
+                pTxt.textAlign = Paint.Align.RIGHT
+                cv.drawText(s, w - 3f * d, yy, pTxt)
+            }
         }
 
         postInvalidateDelayed(33L)
@@ -257,7 +339,14 @@ class JarvisAnneaux(c: Context) : View(c) {
     private var a3 = 0f
     private var dernier = SystemClock.uptimeMillis()
 
+    init { Jarvis.charger(c) }
+
     override fun onDraw(cv: Canvas) {
+        if (!Jarvis.anneaux) {
+            dernier = SystemClock.uptimeMillis()
+            postInvalidateDelayed(400L)
+            return
+        }
         val now = SystemClock.uptimeMillis()
         val dt = (now - dernier).coerceAtMost(100L)
         dernier = now
@@ -272,19 +361,19 @@ class JarvisAnneaux(c: Context) : View(c) {
 
         // Anneau extérieur : 3 grands arcs
         p.color = col
-        p.alpha = 190
+        p.alpha = Jarvis.a(190)
         p.strokeWidth = 2.5f * d
         rect.set(cx - r * 0.97f, cy - r * 0.97f, cx + r * 0.97f, cy + r * 0.97f)
         for (i in 0 until 3) cv.drawArc(rect, a1 + i * 120f, 70f, false, p)
 
         // Anneau intermédiaire : petits arcs, sens inverse
-        p.alpha = 120
+        p.alpha = Jarvis.a(120)
         p.strokeWidth = 1.2f * d
         rect.set(cx - r * 0.91f, cy - r * 0.91f, cx + r * 0.91f, cy + r * 0.91f)
         for (i in 0 until 12) cv.drawArc(rect, a2 + i * 30f, 16f, false, p)
 
         // Graduations
-        p.alpha = 150
+        p.alpha = Jarvis.a(150)
         for (i in 0 until 72) {
             val ang = Math.toRadians(a3 + i * 5.0)
             val grand = i % 6 == 0
@@ -382,7 +471,7 @@ class JarvisBoot(c: Context, private val parent: ViewGroup) : View(c) {
         val k = (t.toFloat() / total).coerceIn(0f, 1f)
         val cx = width / 2f
         val cy = height * 0.20f
-        pCadre.color = Color.argb(a, 56, 189, 255)
+        pCadre.color = al(Jarvis.theme, a)
         pCadre.strokeWidth = 2f * d
         for (i in 0 until 3) {
             val rr = (34f + i * 20f) * d * (0.35f + 0.65f * k)
@@ -396,7 +485,7 @@ class JarvisBoot(c: Context, private val parent: ViewGroup) : View(c) {
 
         var reste = (t / 12L).toInt()
         var y = height * 0.40f
-        pTxt.color = Color.argb(a, 120, 220, 255)
+        pTxt.color = al(Jarvis.clair(), a)
         for (l in lignes) {
             if (reste <= 0) break
             cv.drawText(l.take(reste), 24f * d, y, pTxt)
@@ -408,9 +497,9 @@ class JarvisBoot(c: Context, private val parent: ViewGroup) : View(c) {
         val x1 = width - 24f * d
         val yb = height * 0.40f + 22f * d * (lignes.size + 1)
         val prog = (t.toFloat() / total).coerceIn(0f, 1f)
-        pCadre.color = Color.argb(a, 56, 189, 255)
+        pCadre.color = al(Jarvis.theme, a)
         cv.drawRect(x0, yb, x1, yb + 8f * d, pCadre)
-        pBarre.color = Color.argb(a, 56, 189, 255)
+        pBarre.color = al(Jarvis.theme, a)
         cv.drawRect(x0, yb, x0 + (x1 - x0) * prog, yb + 8f * d, pBarre)
 
         postInvalidateOnAnimation()
@@ -439,6 +528,8 @@ class ArcReactor(c: Context) : View(c) {
     private var balai = 0f
     private var dernier = SystemClock.uptimeMillis()
     private var coulCache = 0
+
+    init { Jarvis.charger(c) }
 
     override fun onDraw(cv: Canvas) {
         val now = SystemClock.uptimeMillis()
@@ -577,6 +668,8 @@ class JarvisJauges(c: Context) : View(c) {
     private val fDate = SimpleDateFormat("EEE d MMM", Locale.FRENCH)
     private val date = Date()
 
+    init { Jarvis.charger(c) }
+
     private fun lire() {
         try {
             val i = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -630,6 +723,10 @@ class JarvisJauges(c: Context) : View(c) {
     }
 
     override fun onDraw(cv: Canvas) {
+        if (!Jarvis.jauges) {
+            postInvalidateDelayed(500L)
+            return
+        }
         val now = System.currentTimeMillis()
         if (now - maj > 4000L) { lire(); maj = now }
         val col = Jarvis.couleur()
