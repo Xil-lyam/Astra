@@ -1079,7 +1079,7 @@ class AstraAccess : AccessibilityService() {
             val chemin = android.graphics.Path()
             chemin.moveTo(x, y)
             val g = android.accessibilityservice.GestureDescription.Builder()
-                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(chemin, 0L, 80L))
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(chemin, 0L, 40L))
                 .build()
             val fini = java.util.concurrent.CountDownLatch(1)
             val cb = object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
@@ -1157,11 +1157,11 @@ class AstraAccess : AccessibilityService() {
             } catch (e: Exception) {
             }
             try {
-                Thread.sleep(700)
+                Thread.sleep(300)
                 var essai = 0
                 var lu = scannerPin(l, h)
                 while (lu.first.size < 5 && essai < 12) {
-                    Thread.sleep(400)
+                    Thread.sleep(150)
                     lu = scannerPin(l, h)
                     essai++
                 }
@@ -1179,9 +1179,9 @@ class AstraAccess : AccessibilityService() {
                         val lig = if (d == 0) 3 else (d - 1) / 3
                         toucherAttendre(l * pinX[col], h * pinY[lig])
                     }
-                    Thread.sleep(350)
+                    Thread.sleep(120)
                 }
-                Thread.sleep(400)
+                Thread.sleep(150)
                 val fin = scannerPin(l, h).second
                 if (fin != null) {
                     toucherAttendre(fin.exactCenterX(), fin.exactCenterY())
@@ -1218,3 +1218,4 @@ class AstraAccess : AccessibilityService() {
 
 // patch_actions applique
 // patch_vitesse applique
+// patch_pin_vite applique
