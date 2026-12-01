@@ -496,7 +496,7 @@ object Agent {
         }
         val repCls = try { Neurones.essayer(ctx, texte) ?: Classifieur.essayer(ctx, texte) } catch (e: Exception) { null }
         if (repCls != null) return repCls
-        if (localSeul) { if (Banc.actif) return PAS_LOCAL; val rl = Hors.repondre(ctx, texte); if (rl != null) return rl; if (Mode.eco(ctx)) PhrasesRatees.noter(ctx, texte, "eco"); return PAS_LOCAL }
+        if (localSeul) { if (Banc.actif) return PAS_LOCAL; val rl = Hors.repondre(ctx, texte); if (rl != null) return rl; if (Mode.eco(ctx)) { val ra = LlmLocal.agir(ctx, texte); if (ra != null) return ra }; if (Mode.eco(ctx)) PhrasesRatees.noter(ctx, texte, "eco"); return PAS_LOCAL }
         PhrasesRatees.noter(ctx, texte, "ia")
         LireMessages.lu = false
         val msgs = JSONArray()
@@ -513,14 +513,14 @@ object Agent {
         val rep = res.rep
         if (code == -1) {
             Journal.ajouter("Cerveau : aucun serveur joignable")
-            return Hors.repondre(ctx, texte) ?: LlmLocal.repondre(ctx, texte) ?: Suggestions.proposer(ctx, texte)
+            return Hors.repondre(ctx, texte) ?: LlmLocal.agir(ctx, texte) ?: LlmLocal.repondre(ctx, texte) ?: Suggestions.proposer(ctx, texte)
         }
         if (code == 401 || code == 403) return "Mes clés sont refusées, vérifie-les dans les paramètres."
         if (code == 429) {
             Journal.ajouter("Cerveau : tous les modèles gratuits sont à leur limite")
-            return Hors.repondre(ctx, texte) ?: LlmLocal.repondre(ctx, texte) ?: Suggestions.proposer(ctx, texte)
+            return Hors.repondre(ctx, texte) ?: LlmLocal.agir(ctx, texte) ?: LlmLocal.repondre(ctx, texte) ?: Suggestions.proposer(ctx, texte)
         }
-        if (code >= 500) return Hors.repondre(ctx, texte) ?: LlmLocal.repondre(ctx, texte) ?: Suggestions.proposer(ctx, texte)
+        if (code >= 500) return Hors.repondre(ctx, texte) ?: LlmLocal.agir(ctx, texte) ?: LlmLocal.repondre(ctx, texte) ?: Suggestions.proposer(ctx, texte)
         if (code != 200) {
             Journal.ajouter("Cerveau : erreur " + code + " " + rep.take(120))
             return "Je n'ai pas compris, peux-tu répéter ?"
