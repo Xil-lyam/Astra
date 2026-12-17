@@ -148,7 +148,7 @@ object Cerveau {
         val nv = ArrayList<Cand>()
         val n = lire(ctx, "cle_nvidia")
         if (n.isNotEmpty()) for (x in NVIDIA) nv.add(Cand("Nvidia", x, URL_NVIDIA, n))
-        return if (texte) mi + gr + nv + orr + ge else gr + mi + nv + orr + ge
+        return nv + if (texte) mi + gr + orr + ge else gr + mi + orr + ge
     }
 
     private class Reponse(val code: Int, val rep: String, val attente: Long)
