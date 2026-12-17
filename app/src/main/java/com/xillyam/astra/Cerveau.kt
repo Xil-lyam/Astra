@@ -23,20 +23,17 @@ object Cerveau {
 
     private const val URL_NVIDIA = "https://integrate.api.nvidia.com/v1/chat/completions"
     private val NVIDIA = listOf(
-        "moonshotai/kimi-k3.1-pro",
         "z-ai/glm-5.3-flash",
         "nvidia/nemotron-3.5-lightning-30b-a3b",
         "nvidia/nemotron-3.5-super-vl-120b-a12b",
-        "nvidia/nemotron-3-ultra-550b-a55b"
+        "moonshotai/kimi-k3.1-pro"
     )
 
     // Les noms changent avec le temps : un nom inconnu est simplement ignore (on passe au suivant).
     private val GROQ = listOf(
         "openai/gpt-oss-120b",
         "openai/gpt-oss-20b",
-        "meta-llama/llama-4-scout-17b-16e-instruct",
-        "llama-3.3-70b-versatile",
-        "qwen/qwen3-32b"
+        "qwen/qwen3.8-27b"
     )
     private val MISTRAL = listOf(
         "mistral-small-latest",
@@ -148,7 +145,7 @@ object Cerveau {
         val nv = ArrayList<Cand>()
         val n = lire(ctx, "cle_nvidia")
         if (n.isNotEmpty()) for (x in NVIDIA) nv.add(Cand("Nvidia", x, URL_NVIDIA, n))
-        return if (texte) mi + gr + nv + orr + ge else gr + mi + nv + orr + ge
+        return nv + (if (texte) mi + gr + orr + ge else gr + mi + orr + ge)
     }
 
     private class Reponse(val code: Int, val rep: String, val attente: Long)
@@ -162,7 +159,7 @@ object Cerveau {
             val h = URL(c.url).openConnection() as HttpURLConnection
             h.requestMethod = "POST"
             h.connectTimeout = minOf(connexion, 8000)
-            h.readTimeout = if (c.fournisseur == "Nvidia") maxOf(lecture, 40000) else lecture
+            h.readTimeout = if (c.fournisseur == "Nvidia") minOf(lecture, 12000) else lecture
             h.doOutput = true
             h.setRequestProperty("Authorization", "Bearer " + c.cle)
             h.setRequestProperty("Content-Type", "application/json")
@@ -231,7 +228,12 @@ object Cerveau {
             dernierCode = if (r.code == 200) 502 else r.code
             derniereRep = r.rep
             val fin: Long
-            if (r.code == -1) {
+            if (r.code == -1 && r.rep == "SocketTimeoutException") {
+                // Trop lent : seul ce modele est mis en pause 5 minutes.
+                pause[cleModele] = System.currentTimeMillis() + 300000L
+                Journal.ajouter("Cerveau : " + c.modele + " trop lent")
+                continue
+            } else if (r.code == -1) {
                 // Reseau : on met tout le fournisseur en pause une minute.
                 pause[cleFournisseur] = System.currentTimeMillis() + 60000L
                 Journal.ajouter("Cerveau : " + c.fournisseur + " injoignable")
