@@ -729,6 +729,13 @@ class MainActivity : Activity() {
         val cleMi = champCle("Clé Mistral (facultatif)", "cle_mistral")
         val cleGe = champCle("Clé Gemini (facultatif)", "cle_gemini")
         val cleNv = champCle("Clé Nvidia (facultatif)", "cle_nvidia")
+        val choixApi = listOf("Auto", "Nvidia", "Groq", "Mistral", "OpenRouter", "Gemini")
+        val btnApi = bouton("API : " + prefs.getString("choix_api", "Auto")) {}
+        btnApi.setOnClickListener {
+            val suivant = choixApi[(choixApi.indexOf(prefs.getString("choix_api", "Auto")) + 1) % choixApi.size]
+            prefs.edit().putString("choix_api", suivant).apply()
+            btnApi.text = "API : " + suivant
+        }
         val etiqNoms = TextView(this).apply {
             text = "NOMS EXACTS (un par ligne)"
             textSize = 11f
@@ -868,6 +875,7 @@ class MainActivity : Activity() {
             addView(cle)
             addView(cleOr)
             addView(cleMi)
+            addView(btnApi, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(12); bottomMargin = dp(12) })
             addView(cleGe)
             addView(cleNv)
             addView(enreg, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })

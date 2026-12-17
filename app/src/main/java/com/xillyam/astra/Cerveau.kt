@@ -206,7 +206,9 @@ object Cerveau {
     }
 
     private fun essayer(ctx: Context, corps: JSONObject, connexion: Int, lecture: Int, texte: Boolean): Resultat {
-        val tous = candidats(ctx, texte)
+        // Choix fait avec le bouton des parametres : Auto ou un seul fournisseur.
+        val choix = ctx.getSharedPreferences("astra", Context.MODE_PRIVATE).getString("choix_api", "Auto") ?: "Auto"
+        val tous = candidats(ctx, texte).filter { choix == "Auto" || it.fournisseur == choix }
         if (tous.isEmpty()) return Resultat(401, "", "")
         var essais = 0
         var dernierCode = -1
