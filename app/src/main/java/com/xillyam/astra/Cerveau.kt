@@ -23,6 +23,7 @@ object Cerveau {
 
     private const val URL_NVIDIA = "https://integrate.api.nvidia.com/v1/chat/completions"
     private val NVIDIA = listOf(
+        "moonshotai/kimi-k3.1-pro",
         "z-ai/glm-5.3-flash",
         "nvidia/nemotron-3.5-lightning-30b-a3b",
         "nvidia/nemotron-3.5-super-vl-120b-a12b",
