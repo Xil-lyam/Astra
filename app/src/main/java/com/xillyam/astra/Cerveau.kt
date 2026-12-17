@@ -16,6 +16,8 @@ object Cerveau {
 
     private class Cand(val fournisseur: String, val modele: String, val url: String, val cle: String)
 
+    private const val URL_NVIDIA = "https://integrate.api.nvidia.com/v1/chat/completions"
+    private const val MODELE_NVIDIA = "nvidia/nemotron-3-ultra-550b-a55b"
     private const val URL_GROQ = "https://api.groq.com/openai/v1/chat/completions"
     private const val URL_MISTRAL = "https://api.mistral.ai/v1/chat/completions"
     private const val URL_OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
@@ -118,24 +120,28 @@ object Cerveau {
             "cle_mistral" -> BuildConfig.MISTRAL_KEY
             "cle_openrouter" -> BuildConfig.OPENROUTER_KEY
             "cle_gemini" -> BuildConfig.GEMINI_KEY
+            "cle_nvidia" -> BuildConfig.NVIDIA_KEY
             else -> ""
         }.trim()
     }
 
     private fun candidats(ctx: Context, texte: Boolean): List<Cand> {
+        val nv = ArrayList<Cand>()
         val gr = ArrayList<Cand>()
         val mi = ArrayList<Cand>()
         val orr = ArrayList<Cand>()
         val ge = ArrayList<Cand>()
+        val nk = lire(ctx, "cle_nvidia")
         val g = lire(ctx, "cle")
         val m = lire(ctx, "cle_mistral")
         val o = lire(ctx, "cle_openrouter")
         val gk = lire(ctx, "cle_gemini")
+        if (nk.isNotEmpty()) nv.add(Cand("NVIDIA", MODELE_NVIDIA, URL_NVIDIA, nk))
         if (g.isNotEmpty()) for (x in GROQ) gr.add(Cand("Groq", x, URL_GROQ, g))
         if (m.isNotEmpty()) for (x in MISTRAL) mi.add(Cand("Mistral", x, URL_MISTRAL, m))
         if (o.isNotEmpty()) for (x in modelesOpenRouter()) orr.add(Cand("OpenRouter", x, URL_OPENROUTER, o))
         if (gk.isNotEmpty()) for (x in GEMINI) ge.add(Cand("Gemini", x, URL_GEMINI, gk))
-        return if (texte) mi + gr + orr + ge else gr + mi + orr + ge
+        return if (texte) nv + mi + gr + orr + ge else nv + gr + mi + orr + ge
     }
 
     private class Reponse(val code: Int, val rep: String, val attente: Long)
@@ -145,6 +151,9 @@ object Cerveau {
         b.put("model", c.modele)
         // reasoning_effort n'existe que pour les modeles gpt-oss de Groq.
         if (!(c.fournisseur == "Groq" && c.modele.startsWith("openai/gpt-oss"))) b.remove("reasoning_effort")
+        if (c.fournisseur == "NVIDIA") {
+            b.put("chat_template_kwargs", JSONObject().put("enable_thinking", true))
+        }
         return try {
             val h = URL(c.url).openConnection() as HttpURLConnection
             h.requestMethod = "POST"
