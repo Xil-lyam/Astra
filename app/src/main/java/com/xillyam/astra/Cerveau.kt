@@ -162,7 +162,7 @@ object Cerveau {
             val h = URL(c.url).openConnection() as HttpURLConnection
             h.requestMethod = "POST"
             h.connectTimeout = minOf(connexion, 8000)
-            h.readTimeout = lecture
+            h.readTimeout = if (c.fournisseur == "Nvidia") maxOf(lecture, 40000) else lecture
             h.doOutput = true
             h.setRequestProperty("Authorization", "Bearer " + c.cle)
             h.setRequestProperty("Content-Type", "application/json")
