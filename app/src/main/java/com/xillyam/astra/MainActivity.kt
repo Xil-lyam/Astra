@@ -728,6 +728,7 @@ class MainActivity : Activity() {
         val cleOr = champCle("Clé OpenRouter (facultatif)", "cle_openrouter")
         val cleMi = champCle("Clé Mistral (facultatif)", "cle_mistral")
         val cleGe = champCle("Clé Gemini (facultatif)", "cle_gemini")
+        val cleNv = champCle("Clé Nvidia (facultatif)", "cle_nvidia")
         val etiqNoms = TextView(this).apply {
             text = "NOMS EXACTS (un par ligne)"
             textSize = 11f
@@ -749,7 +750,8 @@ class MainActivity : Activity() {
             prefs.edit().putString("cle", cle.text.toString().trim())
                 .putString("cle_openrouter", cleOr.text.toString().trim())
                 .putString("cle_mistral", cleMi.text.toString().trim())
-                .putString("cle_gemini", cleGe.text.toString().trim()).apply()
+                .putString("cle_gemini", cleGe.text.toString().trim())
+                .putString("cle_nvidia", cleNv.text.toString().trim()).apply()
             Noms.sauver(this, noms.text.toString())
             Toast.makeText(this, "Clé enregistrée", Toast.LENGTH_SHORT).show()
             fermerPanneau()
@@ -867,6 +869,7 @@ class MainActivity : Activity() {
             addView(cleOr)
             addView(cleMi)
             addView(cleGe)
+            addView(cleNv)
             addView(enreg, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })
             addView(note)
             addView(acces, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(20) })

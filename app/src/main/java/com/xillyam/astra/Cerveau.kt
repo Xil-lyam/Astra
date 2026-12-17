@@ -21,6 +21,14 @@ object Cerveau {
     private const val URL_OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
     private const val URL_GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 
+    private const val URL_NVIDIA = "https://integrate.api.nvidia.com/v1/chat/completions"
+    private val NVIDIA = listOf(
+        "z-ai/glm-5.3-flash",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "nvidia/nemotron-3-ultra-550b-a55b"
+    )
+
     // Les noms changent avec le temps : un nom inconnu est simplement ignore (on passe au suivant).
     private val GROQ = listOf(
         "openai/gpt-oss-120b",
@@ -51,7 +59,7 @@ object Cerveau {
         "openrouter/free"
     )
 
-    private const val MAX_ESSAIS = 8
+    private const val MAX_ESSAIS = 14
 
     // Cle : « fournisseur|modele » ou « fournisseur|*|cle ». Valeur : fin de pause (ms).
     private val pause = ConcurrentHashMap<String, Long>()
@@ -118,6 +126,7 @@ object Cerveau {
             "cle_mistral" -> BuildConfig.MISTRAL_KEY
             "cle_openrouter" -> BuildConfig.OPENROUTER_KEY
             "cle_gemini" -> BuildConfig.GEMINI_KEY
+            "cle_nvidia" -> BuildConfig.NVIDIA_KEY
             else -> ""
         }.trim()
     }
@@ -135,7 +144,10 @@ object Cerveau {
         if (m.isNotEmpty()) for (x in MISTRAL) mi.add(Cand("Mistral", x, URL_MISTRAL, m))
         if (o.isNotEmpty()) for (x in modelesOpenRouter()) orr.add(Cand("OpenRouter", x, URL_OPENROUTER, o))
         if (gk.isNotEmpty()) for (x in GEMINI) ge.add(Cand("Gemini", x, URL_GEMINI, gk))
-        return if (texte) mi + gr + orr + ge else gr + mi + orr + ge
+        val nv = ArrayList<Cand>()
+        val n = lire(ctx, "cle_nvidia")
+        if (n.isNotEmpty()) for (x in NVIDIA) nv.add(Cand("Nvidia", x, URL_NVIDIA, n))
+        return if (texte) mi + gr + nv + orr + ge else gr + mi + nv + orr + ge
     }
 
     private class Reponse(val code: Int, val rep: String, val attente: Long)
