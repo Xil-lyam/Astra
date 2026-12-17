@@ -612,8 +612,12 @@ class MainActivity : Activity() {
         val demarrer = bouton("DÉMARRER") {
             val k = cle.text.toString().trim()
             if (k.isNotEmpty()) prefs.edit().putString("cle", k).apply()
-            if (prefs.getString("cle", "").isNullOrBlank() && BuildConfig.GROQ_KEY.isBlank()) {
-                Toast.makeText(this, "Entre ta clé Groq dans les paramètres", Toast.LENGTH_LONG).show()
+            if (prefs.getString("cle", "").isNullOrBlank() && BuildConfig.GROQ_KEY.isBlank() &&
+                prefs.getString("cle_nvidia", "").isNullOrBlank() && BuildConfig.NVIDIA_KEY.isBlank() &&
+                prefs.getString("cle_mistral", "").isNullOrBlank() && BuildConfig.MISTRAL_KEY.isBlank() &&
+                prefs.getString("cle_openrouter", "").isNullOrBlank() && BuildConfig.OPENROUTER_KEY.isBlank() &&
+                prefs.getString("cle_gemini", "").isNullOrBlank() && BuildConfig.GEMINI_KEY.isBlank()) {
+                Toast.makeText(this, "Entre une clé API dans les paramètres", Toast.LENGTH_LONG).show()
                 ouvrirPanneau()
             } else {
                 demarrerService()
@@ -725,6 +729,7 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(prefs.getString(nom, ""))
         }
+        val cleNvidia = champCle("Clé NVIDIA Nemotron (facultatif)", "cle_nvidia")
         val cleOr = champCle("Clé OpenRouter (facultatif)", "cle_openrouter")
         val cleMi = champCle("Clé Mistral (facultatif)", "cle_mistral")
         val cleGe = champCle("Clé Gemini (facultatif)", "cle_gemini")
@@ -747,6 +752,7 @@ class MainActivity : Activity() {
         }
         val enreg = bouton("ENREGISTRER") {
             prefs.edit().putString("cle", cle.text.toString().trim())
+                .putString("cle_nvidia", cleNvidia.text.toString().trim())
                 .putString("cle_openrouter", cleOr.text.toString().trim())
                 .putString("cle_mistral", cleMi.text.toString().trim())
                 .putString("cle_gemini", cleGe.text.toString().trim()).apply()
@@ -864,6 +870,7 @@ class MainActivity : Activity() {
             addView(ligneQ, LinearLayout.LayoutParams(-1, -2))
             addView(etiquette)
             addView(cle)
+            addView(cleNvidia)
             addView(cleOr)
             addView(cleMi)
             addView(cleGe)
